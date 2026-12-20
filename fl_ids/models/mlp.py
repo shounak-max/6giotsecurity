@@ -2,7 +2,7 @@
 Edge-Deployable Tabular MLP for Network Flow Intrusion Detection.
 """
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 import torch
 import torch.nn as nn
 import numpy as np
@@ -59,7 +59,13 @@ class EdgeIDSMLP(nn.Module):
 
     def set_weights_dict(self, weights: Dict[str, np.ndarray]):
         """Loads weights from a dictionary of numpy arrays."""
-        state_dict = {k: torch.from_numpy(v) for k, v in weights.items()}
+        ref_state = self.state_dict()
+        state_dict = {}
+        for k, v in weights.items():
+            tensor = torch.from_numpy(np.array(v, copy=True))
+            if k in ref_state:
+                tensor = tensor.to(device=ref_state[k].device, dtype=ref_state[k].dtype)
+            state_dict[k] = tensor
         self.load_state_dict(state_dict)
 
     def get_flattened_params(self) -> np.ndarray:

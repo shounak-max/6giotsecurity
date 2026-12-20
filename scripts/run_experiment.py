@@ -3,7 +3,7 @@ Unified CLI Experiment Runner for Federated Intrusion Detection (FL-IDS).
 
 Supports running baselines and novel defenses on synthetic NetFlow or real flow datasets:
 - Baselines: fedavg, trimmed_mean, multikrum, foolsgold, fltrust, repguard
-- Proposed: class_aware_trust (ClassAwareTrustDefense)
+- Consensus: cr_sac (CoherenceRestoredSpectralAngularConsensus)
 - Attacks: none, sign_flip, label_flip, random_noise, backdoor, adaptive
 """
 
@@ -39,7 +39,7 @@ from fl_ids.defense import (
     FLTrust,
     RepGuard,
     SketchCompressor,
-    ClassAwareTrustDefense,
+    CoherenceRestoredSpectralAngularConsensus,
 )
 from fl_ids.federation import FederatedClient, FederatedServer, FederatedSimulator
 from fl_ids.edge.profiler import EdgeProfiler
@@ -60,8 +60,8 @@ def get_defense(defense_name: str, num_malicious: int = 2):
         return FLTrust()
     elif name == "repguard":
         return RepGuard()
-    elif name in ["class_aware_trust", "proposed"]:
-        return ClassAwareTrustDefense(client_clip_norm=5.0, min_trust_threshold=0.05)
+    elif name in ["cr_sac", "proposed"]:
+        return CoherenceRestoredSpectralAngularConsensus()
     else:
         raise ValueError(f"Unknown defense: {defense_name}")
 
@@ -259,8 +259,8 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run FL-IDS Experiment")
-    parser.add_argument("--defense", type=str, default="class_aware_trust",
-                        choices=["fedavg", "trimmed_mean", "multikrum", "foolsgold", "fltrust", "repguard", "class_aware_trust"])
+    parser.add_argument("--defense", type=str, default="cr_sac",
+                        choices=["fedavg", "trimmed_mean", "multikrum", "foolsgold", "fltrust", "repguard", "cr_sac"])
     parser.add_argument("--attack", type=str, default="backdoor",
                         choices=["none", "sign_flip", "label_flip", "random_noise", "backdoor", "adaptive"])
     parser.add_argument("--alpha", type=float, default=0.3, help="Dirichlet concentration parameter")

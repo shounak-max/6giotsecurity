@@ -137,3 +137,11 @@ def generate_synthetic_netflow(
     }
 
     return df, labels, metadata
+
+
+from fl_ids.data.synthetic_6g import (  # noqa: E402, F401
+    CLASS_NAMES_6G,
+    RARE_CLASSES_6G,
+    SLICE_PROFILES_6G,
+    generate_6g_iot_netflow,
+)

@@ -55,8 +55,12 @@ class LeakageFreePreprocessor:
         # Replace numpy Infs
         df.replace([np.inf, -np.inf], np.nan, inplace=True)
 
-        # Fill NaNs with 0.0
-        df.fillna(0.0, inplace=True)
+        # Fill NaNs safely across numeric and Arrow/object string columns (Pandas 3+ safe)
+        for col in df.columns:
+            if pd.api.types.is_numeric_dtype(df[col]):
+                df[col] = df[col].fillna(0.0)
+            else:
+                df[col] = df[col].astype(object).fillna(0.0)
         return df
 
     @staticmethod

@@ -35,7 +35,7 @@ from fl_ids.defense import (
     TrimmedMean,
     MultiKrum,
     FLTrust,
-    ClassAwareTrustDefense,
+    CoherenceRestoredSpectralAngularConsensus,
 )
 from fl_ids.federation import FederatedClient, FederatedServer, FederatedSimulator
 from fl_ids.utils.metrics import compute_backdoor_asr, compute_ids_metrics
@@ -317,18 +317,11 @@ def main():
             "is_oracle": False,
             "desc": "Multi-Krum Under Boosted Backdoor Attack",
         },
-        "class_aware_trust_defense": {
-            "factory": lambda atyp, mal: ClassAwareTrustDefense(
-                client_clip_norm=3.0,
-                server_clip_norm=3.0,
-                min_trust_threshold=0.05,
-                rare_class_boost=1.3,
-                residual_threshold=3.0,
-                coord_clip_val=0.35,
-            ),
+        "cr_sac_defense": {
+            "factory": lambda atyp, mal: CoherenceRestoredSpectralAngularConsensus(),
             "attack": True,
             "is_oracle": False,
-            "desc": "ClassAwareTrust Defense Under Boosted Backdoor Attack",
+            "desc": "CR-SAC Defense Under Boosted Backdoor Attack",
         },
     }
 

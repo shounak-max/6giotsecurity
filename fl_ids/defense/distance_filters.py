@@ -91,6 +91,9 @@ class MultiKrum(BaseAggregator):
             "accepted_clients": accepted_clients,
             "rejected_clients": rejected_clients,
             "krum_scores": {client_ids[i]: float(scores[i]) for i in range(n)},
+            "trust_scores": {
+                cid: (1.0 if cid in accepted_clients else 0.0) for cid in client_ids
+            },
         }
         return aggregated, metadata
 
@@ -179,5 +182,6 @@ class FoolsGold(BaseAggregator):
             "accepted_clients": [client_ids[i] for i in range(n) if alphas[i] > 1e-4],
             "rejected_clients": [client_ids[i] for i in range(n) if alphas[i] <= 1e-4],
             "fools_gold_weights": {client_ids[i]: float(alphas[i]) for i in range(n)},
+            "trust_scores": {client_ids[i]: float(alphas[i]) for i in range(n)},
         }
         return aggregated, metadata

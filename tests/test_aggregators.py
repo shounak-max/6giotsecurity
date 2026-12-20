@@ -1,5 +1,5 @@
 """
-Unit tests for robust aggregators and the novel ClassAwareTrustDefense.
+Unit tests for robust aggregators and uplink sketch compression.
 """
 
 import numpy as np
@@ -9,7 +9,6 @@ from fl_ids.defense.fedavg import FedAvg
 from fl_ids.defense.coordinate_filters import TrimmedMean, CoordinateMedian
 from fl_ids.defense.distance_filters import MultiKrum, FoolsGold
 from fl_ids.defense.trust_filters import FLTrust, RepGuard
-from fl_ids.defense.novel_defense import ClassAwareTrustDefense
 from fl_ids.defense.compression import SketchCompressor
 
 
@@ -86,43 +85,15 @@ def test_sketch_compressor():
     assert meta_sign["compression_ratio"] == 1.0 / 32.0
 
 
-def test_class_aware_trust_preserves_atypical_client():
-    glob = {"fc.weight": np.zeros(10, dtype=np.float32)}
-    updates = {}
+def test_coordinate_median_and_repguard():
+    glob, updates = _make_dummy_updates(n_clients=5, n_dim=4)
+    updates[4]["fc.weight"] = np.ones(4, dtype=np.float32) * 1000.0
 
-    # Majority benign clients update along coordinate 0..4
-    for i in range(4):
-        u = np.zeros(10, dtype=np.float32)
-        u[:5] = 1.0
-        updates[i] = {"fc.weight": u}
+    med = CoordinateMedian()
+    res_med, _ = med.aggregate(updates, glob)
+    assert res_med["fc.weight"][0] < 5.0
 
-    # Atypical client 4 carries a rare attack class (e.g. Worms), updating coordinate 5..9
-    atypical_u = np.zeros(10, dtype=np.float32)
-    atypical_u[5:] = 1.0
-    updates[4] = {"fc.weight": atypical_u}
-
-    # Malicious backdoor client 5 has boosted random perturbation
-    mal_u = np.ones(10, dtype=np.float32) * -50.0
-    updates[5] = {"fc.weight": mal_u}
-
-    # Overall server root gradient mostly captures benign majority:
-    root_grad = {"fc.weight": np.array([1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)}
-
-    # Class-conditional gradient anchor for rare class 7:
-    class_conditional_grads = {
-        0: np.array([1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32),
-        7: np.array([0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0], dtype=np.float32),
-    }
-
-    defense = ClassAwareTrustDefense(client_clip_norm=5.0, min_trust_threshold=0.05)
-    res, meta = defense.aggregate(
-        updates,
-        glob,
-        server_root_grad=root_grad,
-        class_conditional_grads=class_conditional_grads,
-    )
-
-    # The atypical client 4 MUST be accepted because its update aligns with class 7 anchor!
-    assert 4 in meta["accepted_clients"]
-    # The malicious client 5 must be rejected
-    assert 5 in meta["rejected_clients"]
+    rep = RepGuard()
+    res_rep, meta_rep = rep.aggregate(updates, glob)
+    assert "accepted_clients" in meta_rep
+    assert np.all(np.isfinite(res_rep["fc.weight"]))

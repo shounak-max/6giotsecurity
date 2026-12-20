@@ -47,5 +47,6 @@ class FedAvg(BaseAggregator):
             "accepted_clients": client_ids,
             "rejected_clients": [],
             "num_accepted": len(client_ids),
+            "trust_scores": {cid: 1.0 for cid in client_ids},
         }
         return aggregated, metadata

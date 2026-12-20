@@ -9,7 +9,7 @@ from fl_ids.data.synthetic import generate_synthetic_netflow, RARE_CLASSES
 from fl_ids.data.preprocessor import LeakageFreePreprocessor
 from fl_ids.data.partitioner import DirichletPartitioner
 from fl_ids.attacks.backdoor import AdditiveBackdoorAttack
-from fl_ids.defense.novel_defense import ClassAwareTrustDefense
+from fl_ids.defense.cr_sac import CoherenceRestoredSpectralAngularConsensus
 from fl_ids.defense.fedavg import FedAvg
 from fl_ids.federation.client import FederatedClient
 from fl_ids.federation.server import FederatedServer
@@ -66,8 +66,8 @@ def test_federated_simulation_pipeline():
         )
         clients.append(client)
 
-    # 7. Initialize server with ClassAwareTrustDefense
-    defense = ClassAwareTrustDefense(client_clip_norm=5.0, min_trust_threshold=0.05)
+    # 7. Initialize server with CoherenceRestoredSpectralAngularConsensus
+    defense = CoherenceRestoredSpectralAngularConsensus()
     server = FederatedServer(
         input_dim=20,
         num_classes=10,

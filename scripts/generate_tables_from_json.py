@@ -60,7 +60,7 @@ def format_markdown_tables(data: Dict[str, Any]) -> Tuple[str, str]:
         p_acc = f"{prop.get('accuracy_mean', 0.0) * 100:.2f}%"
         p_rec = f"{prop.get('rare_recall_mean', 0.0) * 100:.2f}%"
         
-        t1_lines.append(f"| **{d_name}**<br>{meta_note} | **Proposed (Ours)** | {p_asr} | {p_acc} | {p_rec} | — | — |")
+        t1_lines.append(f"| **{d_name}**<br>{meta_note} | **Proposed (Ours)** | {p_asr} | {p_acc} | {p_rec} | - | - |")
         
         # Baseline rows
         for b_key in ["fedavg", "multikrum", "trimmed_mean", "foolsgold", "fltrust", "repguard"]:
@@ -72,7 +72,7 @@ def format_markdown_tables(data: Dict[str, Any]) -> Tuple[str, str]:
             b_rec = f"{b.get('rare_recall_mean', 0.0) * 100:.2f}%"
             
             comp = seed_stats.get(f"proposed_vs_{b_key}_asr", {})
-            diff = f"{comp.get('mean_diff', 0.0):+.4f}" if comp else "—"
+            diff = f"{comp.get('mean_diff', 0.0):+.4f}" if comp else "-"
             p_wilc = comp.get('p_val_wilcoxon', 1.0) if comp else 1.0
             p_wilc_str = f"${p_wilc:.2e}$" if p_wilc < 0.01 else f"{p_wilc:.4f}"
             

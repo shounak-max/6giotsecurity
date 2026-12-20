@@ -177,5 +177,9 @@ class RepGuard(BaseAggregator):
             "rejected_clients": rejected,
             "dists_to_root": dists_to_root,
             "threshold": threshold,
+            "trust_scores": {
+                cid: float(1.0 / (1.0 + dists_to_root[cid] / (threshold + 1e-8)))
+                for cid in client_ids
+            },
         }
         return aggregated, metadata

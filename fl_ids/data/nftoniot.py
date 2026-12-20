@@ -13,8 +13,10 @@ Loads the real NF-ToN-IoT-V2 NetFlow v2 benchmark dataset with:
 6. Guaranteed class 0 = Benign.
 """
 
+import csv
 import os
-from typing import Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
@@ -50,6 +52,147 @@ def get_default_parquet_path() -> str:
         if os.path.exists(p):
             return p
     return DEFAULT_DATASET_PATHS[0]
+
+
+def _inspect_schema_csv(schema_path: Path) -> Dict[str, Any]:
+    """Reads NetFlow v2 Features.csv metadata without fabricating traffic rows."""
+    if not schema_path.is_file():
+        return {
+            "exists": False,
+            "path": str(schema_path),
+            "line_count": 0,
+            "feature_count": 0,
+            "feature_names": [],
+        }
+
+    with schema_path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+        lines = fh.read().splitlines()
+
+    feature_names: List[str] = []
+    with schema_path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+        reader = csv.DictReader(fh)
+        if reader.fieldnames and "Feature" in reader.fieldnames:
+            for row in reader:
+                feat = (row.get("Feature") or "").strip()
+                if feat:
+                    feature_names.append(feat)
+
+    return {
+        "exists": True,
+        "path": str(schema_path),
+        "line_count": len(lines),
+        "feature_count": len(feature_names),
+        "feature_names": feature_names,
+    }
+
+
+def _count_csv_traffic_rows(csv_path: Path) -> Tuple[bool, int, List[str]]:
+    """Checks whether a CSV file contains NetFlow traffic columns and non-zero data rows."""
+    with csv_path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+        reader = csv.reader(fh)
+        header = next(reader, [])
+        if not header:
+            return False, 0, []
+        header_set = {col.strip() for col in header}
+        if header_set == {"Feature", "Description"}:
+            return False, 0, list(header)
+        has_flow_cols = bool(
+            header_set & {"Label", "Attack", "IN_BYTES", "OUT_BYTES", "L4_SRC_PORT", "PROTOCOL"}
+        )
+        if not has_flow_cols:
+            return False, 0, list(header)
+        row_count = sum(1 for _ in reader)
+    return row_count > 0, row_count, list(header)
+
+
+def inspect_nftoniotv2_availability(
+    data_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Deterministically inspects nftoniotv2/ for real traffic data vs schema-only metadata.
+
+    Never fabricates traffic rows: distinguishes between actual NetFlow v2 traffic
+    files (Parquet or flow-level CSV with > 0 rows) and the 44-line schema-only
+    NetFlow v2 Features.csv file.
+    """
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    target_dir = Path(data_dir) if data_dir is not None else (repo_root / "nftoniotv2")
+
+    schema_path = target_dir / "NetFlow v2 Features.csv"
+    schema_info = _inspect_schema_csv(schema_path)
+
+    traffic_files: List[Dict[str, Any]] = []
+    parquet_path: Optional[str] = None
+    total_traffic_rows = 0
+
+    if target_dir.is_dir():
+        for entry in sorted(target_dir.iterdir(), key=lambda p: p.name.lower()):
+            if not entry.is_file():
+                continue
+            suffix = entry.suffix.lower()
+            if suffix == ".parquet":
+                pf = pq.ParquetFile(str(entry))
+                n_rows = int(pf.metadata.num_rows)
+                if n_rows > 0:
+                    traffic_files.append(
+                        {"path": str(entry), "format": "parquet", "num_rows": n_rows}
+                    )
+                    total_traffic_rows += n_rows
+                    if parquet_path is None:
+                        parquet_path = str(entry)
+            elif suffix == ".csv" and entry.name != "NetFlow v2 Features.csv":
+                is_traffic, n_rows, columns = _count_csv_traffic_rows(entry)
+                if is_traffic and n_rows > 0:
+                    traffic_files.append(
+                        {
+                            "path": str(entry),
+                            "format": "csv",
+                            "num_rows": n_rows,
+                            "num_columns": len(columns),
+                        }
+                    )
+                    total_traffic_rows += n_rows
+
+    cache_dir = target_dir / "cache"
+    cache_files: List[str] = []
+    if cache_dir.is_dir():
+        cache_files = sorted(p.name for p in cache_dir.iterdir() if p.is_file())
+
+    has_traffic_data = total_traffic_rows > 0
+    schema_only = (not has_traffic_data) and bool(schema_info["exists"])
+
+    if has_traffic_data:
+        status = "traffic_available"
+        provenance_note = (
+            f"Found {len(traffic_files)} NF-ToN-IoT-V2 traffic file(s) with "
+            f"{total_traffic_rows} total flow rows in {target_dir}."
+        )
+    elif schema_only:
+        status = "schema_only"
+        provenance_note = (
+            f"{target_dir.name}/ contains only {schema_info['path']} "
+            f"({schema_info['line_count']} lines, {schema_info['feature_count']} feature definitions, "
+            "0 traffic rows); no NF-ToN-IoT-V2.parquet or traffic CSV present."
+        )
+    else:
+        status = "missing"
+        provenance_note = (
+            f"No NF-ToN-IoT-V2 traffic files or NetFlow v2 Features.csv found in {target_dir}."
+        )
+
+    return {
+        "data_dir": str(target_dir),
+        "exists": target_dir.is_dir(),
+        "status": status,
+        "has_traffic_data": has_traffic_data,
+        "schema_only": schema_only,
+        "traffic_row_count": total_traffic_rows,
+        "parquet_path": parquet_path,
+        "traffic_files": traffic_files,
+        "schema_file": schema_info,
+        "cache_files": cache_files,
+        "provenance_note": provenance_note,
+    }
 
 
 def load_nf_ton_iot_v2(

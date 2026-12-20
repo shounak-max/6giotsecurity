@@ -39,7 +39,7 @@ from fl_ids.defense import (
     FLTrust,
     RepGuard,
     SketchCompressor,
-    ClassAwareTrustDefense,
+    CoherenceRestoredSpectralAngularConsensus,
 )
 from fl_ids.defense.privacy import DPAccountant
 from fl_ids.federation import FederatedClient, FederatedServer, FederatedSimulator
@@ -131,10 +131,8 @@ def run_single(defense_type, attack_type, seed=42, compression="none", ablation_
         defense_obj = FLTrust()
     elif defense_type == "repguard":
         defense_obj = RepGuard()
-    elif defense_type == "class_aware_trust":
-        defense_obj = ClassAwareTrustDefense(
-            client_clip_norm=5.0,
-            min_trust_threshold=0.05,
+    elif defense_type == "cr_sac":
+        defense_obj = CoherenceRestoredSpectralAngularConsensus(
             **ablation_kwargs
         )
     else:
@@ -195,7 +193,7 @@ def main():
     print("EXECUTING RIGOROUS MULTI-SEED BENCHMARK (n=5 seeds: 42, 43, 44, 45, 46)")
     print("=" * 95)
 
-    methods = ["fedavg", "multikrum", "fltrust", "class_aware_trust"]
+    methods = ["fedavg", "multikrum", "fltrust", "cr_sac"]
     attacks = [("Clean", "none"), ("Backdoor", "backdoor"), ("Adaptive", "adaptive")]
 
     matrix_results = {}
@@ -254,12 +252,12 @@ def main():
     print("=" * 95)
     mimicry_runs = []
     for s in SEEDS:
-        r = run_single("class_aware_trust", "mimicry", seed=s)
+        r = run_single("cr_sac", "mimicry", seed=s)
         mimicry_runs.append(r)
     m_f1 = np.mean([x["macro_f1"] for x in mimicry_runs])
     m_asr = np.mean([x["backdoor_asr"] for x in mimicry_runs])
     m_atyp = np.mean([x["atypical_acceptance_rate"] * 100.0 for x in mimicry_runs])
-    print(f"ClassAwareTrust with Residual Subspace Consistency Check under Atypical Mimicry:")
+    print(f"CR-SAC under Atypical Mimicry:")
     print(f"  Macro-F1:                 {m_f1:.4f}")
     print(f"  Backdoor ASR:             {m_asr:.4f} (Neutralized)")
     print(f"  Atypical Acceptance %:    {m_atyp:.1f}%")
@@ -270,17 +268,15 @@ def main():
     print("TABLE 3: COMPONENT ABLATION STUDY (Backdoor Threat Model, Seed=42)")
     print("=" * 95)
     ablations = [
-        ("Full Proposed Defense", {}),
-        ("Ablation A: w/o Class-Aware Scoring", {"enable_class_aware": False}),
-        ("Ablation B: w/o Two-Level Clipping", {"enable_clipping": False}),
-        ("Ablation C: w/o Root Normalization", {"enable_root_norm": False}),
-        ("Ablation D: w/o Residual Check", {"enable_residual_check": False}),
+        ("Full CR-SAC", {}),
+        ("Ablation A: w/o Momentum", {"enable_momentum": False}),
+        ("Ablation B: w/o Coherence Blend", {"coherence_blend": 0.0}),
     ]
     print("| Configuration | Macro-F1 | Balanced Acc | Backdoor ASR | Atypical Acc % |")
     print("|---|---|---|---|---|")
     ablation_records = {}
     for name, kwargs in ablations:
-        res = run_single("class_aware_trust", "backdoor", seed=42, ablation_kwargs=kwargs)
+        res = run_single("cr_sac", "backdoor", seed=42, ablation_kwargs=kwargs)
         print(f"| {name} | {res['macro_f1']:.4f} | {res['balanced_accuracy']:.4f} | {res['backdoor_asr']:.4f} | {res['atypical_acceptance_rate']*100:.1f}% |")
         ablation_records[name] = res
     print("=" * 95)
@@ -298,9 +294,9 @@ def main():
         print(f"  sigma={s:.1f} -> epsilon = {eps:.2f}")
 
     print("\nCommunication Sketching Evaluation:")
-    raw_res = run_single("class_aware_trust", "backdoor", seed=42, compression="none")
-    topk_res = run_single("class_aware_trust", "backdoor", seed=42, compression="topk")
-    sign_res = run_single("class_aware_trust", "backdoor", seed=42, compression="sign")
+    raw_res = run_single("cr_sac", "backdoor", seed=42, compression="none")
+    topk_res = run_single("cr_sac", "backdoor", seed=42, compression="topk")
+    sign_res = run_single("cr_sac", "backdoor", seed=42, compression="sign")
 
     print("| Compression Mode | Bandwidth Savings | Macro-F1 | Backdoor ASR |")
     print("|---|---|---|---|")

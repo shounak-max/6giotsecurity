@@ -29,7 +29,7 @@ from fl_ids.defense import (
     TrimmedMean,
     MultiKrum,
     FLTrust,
-    ClassAwareTrustDefense,
+    CoherenceRestoredSpectralAngularConsensus,
 )
 from fl_ids.federation import FederatedClient, FederatedServer, FederatedSimulator
 
@@ -52,15 +52,8 @@ def get_defense(defense_name: str, num_malicious: int = 2):
         return FoolsGold()
     elif d == "fltrust":
         return FLTrust()
-    elif d in ["class_aware_trust", "proposed"]:
-        return ClassAwareTrustDefense(
-            client_clip_norm=3.0,
-            server_clip_norm=3.0,
-            min_trust_threshold=0.05,
-            rare_class_boost=1.3,
-            residual_threshold=3.0,
-            coord_clip_val=0.35,
-        )
+    elif d in ["cr_sac", "proposed"]:
+        return CoherenceRestoredSpectralAngularConsensus()
     else:
         raise ValueError(f"Unknown defense: {defense_name}")
 
@@ -184,7 +177,7 @@ def main():
     print(f"Config: {len(SEEDS)} seeds ({SEEDS}), {NUM_ROUNDS} rounds, {SAMPLE_SIZE} samples, alpha={ALPHA}")
     print("=" * 95)
 
-    defenses = ["oracle_clean", "fedavg", "multikrum", "trimmed_mean", "fltrust", "class_aware_trust"]
+    defenses = ["oracle_clean", "fedavg", "multikrum", "trimmed_mean", "fltrust", "cr_sac"]
     attacks = ["none", "backdoor"]
 
     full_results = {}
@@ -246,7 +239,7 @@ def main():
     print("\n" + "=" * 80)
     print(f"SUPPRESSION PENALTY VS CLEAN ORACLE REFERENCE (Oracle Rare Recall = {oracle_rec:.4f})")
     print("=" * 80)
-    for d in ["fedavg", "multikrum", "trimmed_mean", "fltrust", "class_aware_trust"]:
+    for d in ["fedavg", "multikrum", "trimmed_mean", "fltrust", "cr_sac"]:
         clean_key = f"{d}_none"
         if clean_key in full_results:
             d_rec = full_results[clean_key]["rare_recall_mean"]

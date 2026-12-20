@@ -1,7 +1,7 @@
 """
 Multi-Method Benchmark Matrix Runner.
 
-Evaluates baselines vs ClassAwareTrust under:
+Evaluates baselines vs CR-SAC under:
 - Clean baseline
 - Boosted Backdoor attack
 - Defense-aware Adaptive attack
@@ -14,7 +14,7 @@ import json
 import tempfile
 import os
 
-METHODS = ["fedavg", "multikrum", "fltrust", "class_aware_trust"]
+METHODS = ["fedavg", "multikrum", "fltrust", "cr_sac"]
 ATTACKS = [
     ("clean", "none"),
     ("backdoor", "backdoor"),

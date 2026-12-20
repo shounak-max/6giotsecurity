@@ -9,6 +9,8 @@ A Byzantine-resilient Federated Intrusion Detection System designed for high-thr
 
 On multiclass 6G NetFlow traffic, the mechanism suppresses additive backdoor attacks to near-zero ($\text{ASR} \le 0.004$), providing robust protection without requiring prior knowledge of the attacker fraction $f$. This README documents the empirical performance, the exact results across 20 independent random seeds, and the inherent trade-offs between trigger neutralization and benign utility.
 
+**Reproducibility note:** The historical benchmark claims and tables below were not regenerated or independently verified as part of the adaptive-consensus study. Do not treat them as results from the new experiment; use the generated study artifacts for its metrics.
+
 ---
 
 ## 🚀 Architectural Principles & Mechanism
@@ -127,6 +129,7 @@ All values report empirical **mean $\pm$ sample standard deviation** across 20 i
   - **Synthetic-NetFlow-Multiclass**: **$0.0000 \pm 0.0000$ ($0.00\%$)** clean trigger activation.
   - **NF-ToN-IoT-Multiclass**: **$0.0007 \pm 0.0018$ ($0.07\%$)** clean trigger activation.
   - **NF-ToN-IoT-Binary**: **$0.2077 \pm 0.3129$ ($20.77\%$)** baseline trigger false-positive rate.
+- **Metric scope:** `compute_backdoor_asr` counts only triggered test rows whose true class is not the target and reports the share predicted as the target. These clean-control values measure target collisions on triggered non-target inputs, not false positives on untriggered clean traffic. The values above are present in the saved `proposed_defense_benchmark_3datasets_20seeds.json`; they were not regenerated in this CR-SAC change.
 - This demonstrates that in multiclass settings, the baseline ASR of $68.07\%$ in poisoned `FedAvg` is an active backdoor artifact, and the $0.0037$ ASR achieved by the Proposed Defense reflects genuine trigger neutralization down to the clean control floor. In binary settings, the higher clean baseline ($20.77\%$) highlights feature collision under restricted dimensional degrees of freedom.
 
 ---
@@ -207,6 +210,32 @@ pytest tests/ -v
 python scripts/run_defense_benchmark_3datasets_20seeds.py
 ```
 Outputs are dynamically computed across 20 fresh seeds (`3001`–`3020`) and written to `results/proposed_defense_benchmark_3datasets_20seeds.json`.
+
+---
+
+## Experimental Adaptive-Consensus Candidate
+
+`ParetoAdaptiveConsensusDefense` is an experimental candidate that combines clipped updates, leave-one-out consensus and root-gradient signals, temporal EWMA/CUSUM evidence, and a residual-gated rare-class anchor. These are established research ideas assembled into a candidate; this implementation does not establish scholarly novelty or superiority. The approximate operation count is not an energy measurement. Benchmark energy remains model-estimated, while server aggregation CPU time is measured separately; neither represents measured device power.
+
+`CR-SAC` (`cr_sac`) is a separate experimental hypothesis combining log-norm MAD, classifier-head/body angular and centered residual-Gram scores, an atypical-client shield, bounded anomaly-based rejection, coordinate-wise dominance surgery, per-layer coherence restoration, and alignment-gated momentum. `cr_sac_no_momentum` is registered as a separate ablation. Availability is recorded independently from anomaly decisions. Its `gamma_max` setting caps the final layer restoration multiplier (default 1.25); it is not an increment. No detection, runtime, novelty, or superiority claim is established by implementation or focused tests.
+
+The comprehensive benchmark's `6g_slice_flooding_backdoor` now applies a distinct trigger to the 6G slice-resource telemetry features (indices 37, 38, 39, and 47); it is not a fallback alias for the generic `adaptive_backdoor`. This attack requires the 48-feature 6G NetFlow layout.
+
+Pre-existing benchmark artifacts were not regenerated for CR-SAC or the corrected slice-flooding attack. Results recorded under the old fallback implementation do not evaluate these new semantics and must not be used as evidence for them; rerun all compared defenses under the updated scenario before drawing conclusions.
+
+To compare all registered defenses and attack scenarios over multiple seeds and rounds:
+
+```bash
+python scripts/run_6g_comprehensive_benchmark.py --attacks none sign_flip label_flip random_noise backdoor_2sigma backdoor_4sigma adaptive_backdoor subspace_aware_backdoor alie_cohort ipm_cohort minmax_cohort minsum_cohort dba_backdoor 6g_slice_flooding_backdoor rf_ris_jamming_stealth dos_availability sybil_cohort free_rider slow_drift --seeds 5001 5002 5003 5004 5005 --rounds 6
+```
+
+For Pareto hyperparameter tuning, use training seeds and representative attacks, then validate the selected configuration on different seeds:
+
+```bash
+python scripts/optimize_pareto_defense.py --seeds 5101 5102 5103 --attacks none sign_flip dba_backdoor dos_availability slow_drift --rounds 3 --local-epochs 1 --compressions none
+```
+
+The default benchmark uses synthetic 6G data and in-process attack simulations. Inspect its generated JSON and Markdown outputs before making performance claims.
 
 ---
 

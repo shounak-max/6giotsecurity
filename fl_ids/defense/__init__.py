@@ -6,9 +6,12 @@ from fl_ids.defense.coordinate_filters import TrimmedMean, CoordinateMedian
 from fl_ids.defense.distance_filters import MultiKrum, FoolsGold
 from fl_ids.defense.trust_filters import FLTrust, RepGuard
 from fl_ids.defense.compression import SketchCompressor
-from fl_ids.defense.novel_defense import ClassAwareTrustDefense
-from fl_ids.defense.adaptive_catq import AdaptiveCATQDefense
-from fl_ids.defense.hybrid_catq import HybridCATQDefense
+from fl_ids.defense.pareto_optimizer import MultiObjectiveParetoOptimizer
+from fl_ids.defense.cr_sac import (
+    CoherenceRestoredSpectralAngularConsensus,
+    CoherenceRestoredSpectralAngularConsensusNoMomentum,
+)
+from fl_ids.defense.facs_fl import FaCSFL
 
 __all__ = [
     "BaseAggregator",
@@ -20,9 +23,10 @@ __all__ = [
     "FLTrust",
     "RepGuard",
     "SketchCompressor",
-    "ClassAwareTrustDefense",
-    "AdaptiveCATQDefense",
-    "HybridCATQDefense",
+    "MultiObjectiveParetoOptimizer",
+    "CoherenceRestoredSpectralAngularConsensus",
+    "CoherenceRestoredSpectralAngularConsensusNoMomentum",
+    "FaCSFL",
 ]
 
 

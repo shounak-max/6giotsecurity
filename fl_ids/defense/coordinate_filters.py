@@ -55,6 +55,7 @@ class TrimmedMean(BaseAggregator):
             "accepted_clients": client_ids,
             "rejected_clients": [],
             "trimmed_per_side": k,
+            "trust_scores": {cid: 1.0 for cid in client_ids},
         }
         return aggregated, metadata
 
@@ -87,4 +88,8 @@ class CoordinateMedian(BaseAggregator):
             else:
                 aggregated[key] = client_updates[client_ids[0]][key].copy()
 
-        return aggregated, {"accepted_clients": client_ids, "rejected_clients": []}
+        return aggregated, {
+            "accepted_clients": client_ids,
+            "rejected_clients": [],
+            "trust_scores": {cid: 1.0 for cid in client_ids},
+        }

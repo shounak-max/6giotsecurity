@@ -1,15 +1,39 @@
-# Default Federated Intrusion Detection Configuration
+# Default Federated Intrusion Detection Configuration (Legacy + 6G IoT Suite)
 experiment:
   name: "fl_ids_benchmark"
   seed: 42
   device: "cpu" # "cuda" or "cpu"
+  log_extended_metrics: true
 
 dataset:
-  name: "synthetic_netflow" # NF-UNSW-NB15-v2, CSE-CIC-IDS2018, or synthetic
+  name: "synthetic_netflow" # synthetic_netflow, synthetic_6g, nf_ton_iot_v2
   samples: 3000
-  features: 40
+  features: 40 # Use 48 for synthetic_6g, 41 for nf_ton_iot_v2
   root_size: 100
+  test_fraction: 0.2
   alpha: 0.3 # Dirichlet concentration parameter (0.1, 0.3, 1.0)
+  inject_placeholders: false
+  sixg_classes:
+    - Benign
+    - DDoS
+    - DoS
+    - Scanning
+    - Injection
+    - XSS
+    - Password
+    - MQTT_Flood
+    - MQTT_Malformed
+    - Backdoor
+    - MitM
+    - Ransomware
+    - 6G_Slice_Flooding
+    - RF_RIS_Jamming
+
+model:
+  type: "mlp" # mlp (EdgeIDSMLP) or residual_mlp (EdgeResidualIDSNet)
+  hidden_dim: 128
+  dropout: 0.2
+  use_batchnorm: true
 
 federation:
   num_clients: 10
@@ -20,21 +44,50 @@ federation:
   learning_rate: 0.005
 
 threat_model:
-  attack_type: "backdoor" # none, sign_flip, label_flip, random_noise, backdoor, adaptive
+  # Supported canonical attacks:
+  #   clean, none, backdoor, dba, alie, ipm, min_max, min_sum, sybil, free_rider,
+  #   slow_drift, adaptive, subspace_aware, mimicry, privacy_leakage_probe,
+  #   sign_flip, label_flip, random_noise
+  attack_type: "backdoor"
   trigger_features: [0, 1, 2]
   trigger_magnitude: 5.0
   target_class: 0
   poison_rate: 0.5
   boost_factor: 2.0
+  z_max: 1.5
+  epsilon: 1.0
+  collusion_scale: 1.5
+  warmup_rounds: 2
+  drift_rate: 0.25
 
 defense:
-  name: "class_aware_trust" # fedavg, trimmed_mean, multikrum, foolsgold, fltrust, repguard, class_aware_trust
+  # Supported: fedavg, trimmed_mean, coordinate_median, multikrum, foolsgold, fltrust,
+  #            repguard, cr_sac, cr_sac_no_momentum, facs_fl
+  name: "facs_fl"
   client_clip_norm: 5.0
   server_clip_norm: 5.0
   min_trust_threshold: 0.05
   rare_class_boost: 1.25
+  lambda_val: 0.15
+  mad_k: 1.5
+  ewma_alpha: 0.3
+  cusum_threshold: 1.5
+  tail_energy_threshold: 0.35
 
 compression:
+  # Supported compression methods: none, topk
   enabled: false
-  method: "topk" # topk or sign
+  method: "topk" # none or topk
   ratio: 0.05
+
+edge_6g:
+  enabled: true
+  slice_type: "URLLC" # Supported: URLLC, eMBB, mMTC
+  snr_db: 20.0
+  ris_enabled: true
+  ris_elements: 64 # Typical: 32 (mMTC), 64 (URLLC), 128 (eMBB)
+  batch_size: 1
+
+privacy_probe:
+  enabled: false
+  sample_count: 32

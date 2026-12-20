@@ -30,6 +30,13 @@ class AdaptiveAttacker(BaseAttack):
         self.max_norm_deviation = max_norm_deviation
         self.min_cosine_similarity = min_cosine_similarity
 
+    def set_round(self, round_idx: int) -> None:
+        super().set_round(round_idx)
+        self.base_attack.set_round(round_idx)
+
+    def supports_cohort_poisoning(self) -> bool:
+        return self.base_attack.supports_cohort_poisoning()
+
     def poison_data(
         self,
         X: np.ndarray,
@@ -38,28 +45,28 @@ class AdaptiveAttacker(BaseAttack):
     ) -> Tuple[np.ndarray, np.ndarray]:
         return self.base_attack.poison_data(X, y, client_id)
 
-    def poison_update(
+    def _constrain_single(
         self,
+        raw_malicious: Dict[str, np.ndarray],
         local_weights: Dict[str, np.ndarray],
         global_weights: Dict[str, np.ndarray],
-        client_id: int,
     ) -> Dict[str, np.ndarray]:
-        # Generate raw malicious weights from underlying attack
-        raw_malicious = self.base_attack.poison_update(local_weights, global_weights, client_id)
-
-        # Flatten delta
         malicious_delta_list = []
         honest_delta_list = []
-        keys = list(local_weights.keys())
+        float_keys = []
 
-        for k in keys:
-            malicious_delta_list.append((raw_malicious[k] - global_weights[k]).flatten())
-            honest_delta_list.append((local_weights[k] - global_weights[k]).flatten())
+        for k in local_weights.keys():
+            if np.issubdtype(local_weights[k].dtype, np.floating):
+                float_keys.append(k)
+                malicious_delta_list.append((raw_malicious[k] - global_weights[k]).astype(np.float64).flatten())
+                honest_delta_list.append((local_weights[k] - global_weights[k]).astype(np.float64).flatten())
+
+        if not float_keys:
+            return {k: np.array(v, copy=True) for k, v in raw_malicious.items()}
 
         mal_delta = np.concatenate(malicious_delta_list)
         hon_delta = np.concatenate(honest_delta_list)
 
-        # Constrain norm deviation: ||mal_delta - hon_delta|| <= max_norm_deviation
         perturbation = mal_delta - hon_delta
         pert_norm = np.linalg.norm(perturbation)
 
@@ -69,14 +76,42 @@ class AdaptiveAttacker(BaseAttack):
         else:
             constrained_delta = mal_delta
 
-        # Reconstruct layer-wise dictionary
-        constrained_weights = {}
+        constrained_weights: Dict[str, np.ndarray] = {}
+        float_key_set = set(float_keys)
         offset = 0
-        for k in keys:
-            shape = local_weights[k].shape
-            size = local_weights[k].size
-            layer_delta = constrained_delta[offset : offset + size].reshape(shape)
-            constrained_weights[k] = global_weights[k] + layer_delta
-            offset += size
+        for k in local_weights.keys():
+            if k in float_key_set:
+                shape = local_weights[k].shape
+                size = local_weights[k].size
+                layer_delta = constrained_delta[offset : offset + size].reshape(shape)
+                constrained_weights[k] = (global_weights[k] + layer_delta).astype(local_weights[k].dtype)
+                offset += size
+            else:
+                constrained_weights[k] = np.array(local_weights[k], copy=True)
 
         return constrained_weights
+
+    def poison_update(
+        self,
+        local_weights: Dict[str, np.ndarray],
+        global_weights: Dict[str, np.ndarray],
+        client_id: int,
+    ) -> Dict[str, np.ndarray]:
+        raw_malicious = self.base_attack.poison_update(local_weights, global_weights, client_id)
+        return self._constrain_single(raw_malicious, local_weights, global_weights)
+
+    def poison_cohort(
+        self,
+        malicious_updates: Dict[int, Dict[str, np.ndarray]],
+        benign_updates: Dict[int, Dict[str, np.ndarray]],
+        global_weights: Dict[str, np.ndarray],
+        round_idx: int,
+    ) -> Dict[int, Dict[str, np.ndarray]]:
+        self.set_round(round_idx)
+        raw_cohort = self.base_attack.poison_cohort(
+            malicious_updates, benign_updates, global_weights, round_idx
+        )
+        return {
+            cid: self._constrain_single(raw_cohort[cid], malicious_updates[cid], global_weights)
+            for cid in malicious_updates
+        }
