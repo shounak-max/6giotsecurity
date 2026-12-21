@@ -62,17 +62,32 @@ threat_model:
 
 defense:
   # Supported: fedavg, trimmed_mean, coordinate_median, multikrum, foolsgold, fltrust,
-  #            repguard, cr_sac, cr_sac_no_momentum, facs_fl
+  #            repguard, cr_sac, cr_sac_no_momentum, cag, facs_fl, classwise_risk_guard
   name: "facs_fl"
-  client_clip_norm: 5.0
-  server_clip_norm: 5.0
-  min_trust_threshold: 0.05
-  rare_class_boost: 1.25
-  lambda_val: 0.15
-  mad_k: 1.5
-  ewma_alpha: 0.3
-  cusum_threshold: 1.5
-  tail_energy_threshold: 0.35
+  # FaCS-FL parameters (Functionally-Anchored Coordinate Surgery with Oracle-Free Rare-Class Shielding)
+  client_clip_norm: 10.0
+  probe_batch_size: 24
+  anomaly_z_threshold: 2.8
+  max_rejection_fraction: 0.25
+  max_rejections: 2
+  benign_collapse_max: 0.08
+  benign_collapse_reject_thresh: 0.18
+  loss_explosion_max: 0.35
+  margin_gain_thresh: 0.02
+  entropy_drop_thresh: 0.02
+  dominance_mad_multiplier: 3.0
+  temporal_beta_decay: 0.85
+  temporal_reject_prob: 0.72
+  momentum_beta: 0.7
+  momentum_alignment_threshold: 0.2
+  gram_dispersion_thresh: 0.45
+  rep_entropy_delta_thresh: 0.08
+  probe_refresh_interval: 3
+  sparsity_threshold: 0.25
+  enable_stage1_screening: true
+  enable_stage2_shield: true
+  enable_stage3_surgery: true
+  enable_stage4_adaptive_probe: true
 
 compression:
   # Supported compression methods: none, topk

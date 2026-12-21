@@ -221,7 +221,7 @@ Outputs are dynamically computed across 20 fresh seeds (`3001`–`3020`) and wri
 
 The comprehensive benchmark's `6g_slice_flooding_backdoor` now applies a distinct trigger to the 6G slice-resource telemetry features (indices 37, 38, 39, and 47); it is not a fallback alias for the generic `adaptive_backdoor`. This attack requires the 48-feature 6G NetFlow layout.
 
-Pre-existing benchmark artifacts were not regenerated for CR-SAC or the corrected slice-flooding attack. Results recorded under the old fallback implementation do not evaluate these new semantics and must not be used as evidence for them; rerun all compared defenses under the updated scenario before drawing conclusions.
+The older comprehensive artifact predates CR-SAC, FaCS-FL, and the corrected slice-flooding trigger. The updated implementations were rerun on the same current 19-attack/five-seed matrix; four defenses found only in the older artifact (`class_aware_trust`, `adaptive_catq`, `hybrid_catq`, and `spectral_temporal_catq`) are archival-only and are not part of current matched winner claims.
 
 To compare all registered defenses and attack scenarios over multiple seeds and rounds:
 
@@ -236,6 +236,41 @@ python scripts/optimize_pareto_defense.py --seeds 5101 5102 5103 --attacks none 
 ```
 
 The default benchmark uses synthetic 6G data and in-process attack simulations. Inspect its generated JSON and Markdown outputs before making performance claims.
+
+---
+
+## Conformal Attribution Gate (CAG) Research
+
+CAG is the active proposed-method hypothesis; CR-SAC remains an experimental comparator. The first stage tests whether class-conditional input-gradient Gini concentration separates poisoned client models from honest models. Run the predeclared H0 pilot with:
+
+```bash
+python scripts/run_cag_h0.py --seeds 101 102 103 104 105 106 107 108 109 110
+```
+
+The 10-seed pilot used one fixed dataset sample (data seed 42), with simulation seeds 101–110. The attack score was the maximum class-conditional Gini; the criterion was pooled AUROC ≥ 0.85 for each trigger configuration.
+
+| Trigger configuration | AUROC vs all honest clients | AUROC vs honest atypical clients | H0 |
+|---|---:|---:|---|
+| Magnitude 2, 3 features | 0.607 | 0.551 | Fail |
+| Magnitude 5, 1 feature | 0.488 | 0.408 | Fail |
+| Magnitude 5, 3 features | 0.615 | 0.559 | Fail |
+| Magnitude 5, 5 features | 0.649 | 0.603 | Fail |
+
+H0 failed all four configurations. At the user's explicit direction, work continued to an exploratory aggregator and matched defense benchmark despite that negative pilot; the benchmark does not reverse or invalidate the H0 result. The pilot itself measures statistic separation, not defense performance, and establishes neither conformal false-rejection control, energy efficiency, novelty, nor superiority. Full settings, seed-level observations, and uncertainty estimates are in `results/cag_h0/h0_results.json`.
+
+The class-wise conformal design has a finite-resolution constraint: with 10 class hypotheses, Holm correction at α=0.05 needs at least 199 exchangeable null models before its smallest possible p-value can cross the first rejection threshold; the 14-class synthetic benchmark requires at least 279. The benchmark used 320 null models. These counts are mathematical resolution minima, not recommended calibration sizes or validity guarantees.
+
+The matched evaluation ran 19 attacks × five seeds for CAG and all ten currently implemented comparators: FedAvg, Trimmed Mean, Coordinate Median, MultiKrum, FoolsGold, FLTrust, RepGuard, CR-SAC, CR-SAC without momentum, and FaCS-FL. CAG had zero strict per-attack wins over the best current baseline for Macro-F1, rare-class recall, ASR minimization, detection F1, availability, modeled energy, or modeled bits/J. Across CAG's 95 cells, descriptive mean Macro-F1 was 0.0707 ± 0.0260 and ASR was 0.3655 ± 0.4819. On the seven trigger/backdoor variants, CAG's mean ASR ranged from 0.9474 to 1.0000; FaCS-FL was lower on each in this run. These simulator results do not establish universal performance or scholarly novelty.
+
+The modeled energy was 0.132164 mJ per trial and modeled bits/J was approximately 3.008 × 10⁹. Neither includes aggregator or null-calibration CPU energy, so these numbers do not demonstrate CAG's energy efficiency. CAG's measured aggregation CPU time averaged 0.6515 seconds per trial with benchmark cache reuse; the 10 cold calibration calls averaged 5.5953 seconds, versus 0.0699 seconds for 85 warm-cache calls. Timing covers `aggregator.aggregate` only.
+
+`dos_availability` omits two of eight client updates in-process, yielding 0.75 availability for all defenses. It generates no network flood and tests no network-level DDoS mitigation. MQTT_Flood and MQTT_Malformed are synthetic labels/features; there is no live MQTT broker/client. The complete comparison and structured results are in [cag_comparative_report.md](./results/cag_full_matrix/cag_comparative_report.md) and [cag_comparative_report.json](./results/cag_full_matrix/cag_comparative_report.json); per-seed records are retained in the three benchmark output folders.
+
+For reproducible sampling from the local NF-ToN-IoT-V2 Parquet, the loader now uses seeded class-stratified reservoir sampling. This is intentionally versioned separately from older cached samples. Existing real-data benchmark artifacts created with the prior file-order sampling must not be compared as if they used the same sampled records; regenerate all compared defenses with the same sampler and seeds.
+
+## Classwise Risk Guard (Research Candidate)
+
+`classwise_risk_guard` applies FaCS-FL, then backtracks its aggregate update through a fixed sequence of scales until empirical cross-entropy on every class represented in the clean server-root set does not increase. The guard does not receive atypical-client labels and does not inspect the test set. It protects only observed clean-root class loss; it cannot detect a backdoor that leaves that loss unchanged, and it has no guarantee for classes absent from the root set. Root-set coverage, measured aggregation cost, and matched attack/seed results must be reported before making any efficacy, efficiency, or novelty claim.
 
 ---
 

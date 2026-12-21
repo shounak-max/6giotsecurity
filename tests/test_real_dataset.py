@@ -25,6 +25,9 @@ def test_real_dataset_loading_structure():
     # Verify Benign is class 0
     assert meta["class_names"][0] == "Benign"
     assert meta["num_classes"] == 10
+    assert meta["n_samples"] == n_target
+    assert meta["n_features"] == df.shape[1]
+    assert sum(meta["class_counts"].values()) == n_target
 
     # Verify rare classes identified
     assert len(meta["rare_classes"]) > 0

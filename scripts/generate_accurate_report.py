@@ -56,6 +56,9 @@ SLICE_METRIC_FIELDS: Tuple[str, ...] = (
     "goodput_mbps",
     "outage_probability",
     "effective_snr_db",
+    "energy_efficiency_bits_per_j",
+    "tx_energy_efficiency_bits_per_j",
+    "round_energy_efficiency_bits_per_j",
     "energy_mj",
 )
 
@@ -129,6 +132,9 @@ _COMP_EXTENDED_COLS: Tuple[Tuple[str, str], ...] = (
 _SLICE_EXTENDED_COLS: Tuple[Tuple[str, str], ...] = (
     ("tx_latency_ms_mean", "TX Latency (ms)"),
     ("effective_snr_db_mean", "Effective SNR (dB)"),
+    ("energy_efficiency_bits_per_j_mean", "Energy Efficiency (bits/J)"),
+    ("tx_energy_efficiency_bits_per_j_mean", "TX Energy Efficiency (bits/J)"),
+    ("round_energy_efficiency_bits_per_j_mean", "Round Energy Efficiency (bits/J)"),
 )
 
 _PARETO_EXTENDED_BASE_COLS: Tuple[Tuple[str, str], ...] = (

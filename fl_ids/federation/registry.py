@@ -159,7 +159,9 @@ DEFENSE_SPECS: Dict[str, Tuple[str, ...]] = {
     "repguard": ("RepGuard",),
     "cr_sac": ("CoherenceRestoredSpectralAngularConsensus",),
     "cr_sac_no_momentum": ("CoherenceRestoredSpectralAngularConsensusNoMomentum",),
+    "cag": ("ConformalAttributionGate",),
     "facs_fl": ("FaCSFL",),
+    "classwise_risk_guard": ("ClasswiseRiskGuard",),
 }
 
 COHORT_ATTACK_TYPES = {
@@ -307,7 +309,9 @@ def list_supported_defenses() -> List[str]:
         "repguard",
         "cr_sac",
         "cr_sac_no_momentum",
+        "cag",
         "facs_fl",
+        "classwise_risk_guard",
     ]
 
 

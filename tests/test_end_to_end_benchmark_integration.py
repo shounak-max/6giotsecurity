@@ -141,6 +141,47 @@ def test_all_defenses_and_cohort_contract():
             agg.reset_state()
         if hasattr(agg, "update_round"):
             agg.update_round(1)
+        if def_name == "cag":
+            with pytest.raises(
+                ValueError,
+                match="requires clean server_root_data and server_model",
+            ):
+                agg.aggregate(
+                    client_updates=all_updates,
+                    global_weights=global_weights,
+                    server_root_grad=root_grad,
+                )
+            continue
+        if def_name == "classwise_risk_guard":
+            with pytest.raises(
+                ValueError,
+                match="ClasswiseRiskGuard requires clean root data and forward_fn",
+            ):
+                agg.aggregate(
+                    client_updates=all_updates,
+                    global_weights=global_weights,
+                    server_root_grad=root_grad,
+                )
+            root_x = rng.normal(0.0, 1.0, size=(4, 8)).astype(np.float32)
+            root_y = np.array([0, 1, 2, 3], dtype=np.int64)
+
+            def _tiny_forward_fn(weights, x_batch):
+                h = np.maximum(0.0, np.asarray(x_batch, dtype=np.float32) @ weights["feature_extractor.0.weight"].T)
+                return h @ weights["classifier.weight"].T
+
+            new_w, meta = agg.aggregate(
+                client_updates=all_updates,
+                global_weights=global_weights,
+                server_root_grad=root_grad,
+                server_root_data=(root_x, root_y),
+                forward_fn=_tiny_forward_fn,
+            )
+            assert set(new_w.keys()) == set(global_weights.keys())
+            assert "accepted_clients" in meta
+            assert "rejected_clients" in meta
+            assert "classwise_risk_guard" in meta
+            assert ("trust_scores" in meta) or ("diagnostics" in meta)
+            continue
         new_w, meta = agg.aggregate(
             client_updates=all_updates,
             global_weights=global_weights,

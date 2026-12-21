@@ -528,7 +528,11 @@ class FederatedSimulator:
                 "compression_ratio": float(avg_payload_bytes / uncompressed_bytes) if uncompressed_bytes > 0 else 1.0,
             },
         }
-        if isinstance(agg_meta.get("cr_sac"), dict) or isinstance(agg_meta.get("facs_fl"), dict):
+        if (
+            isinstance(agg_meta.get("cr_sac"), dict)
+            or isinstance(agg_meta.get("facs_fl"), dict)
+            or isinstance(agg_meta.get("cag"), dict)
+        ):
             det_tel: Dict[str, Any] = {
                 "accepted_clients": list(agg_meta.get("accepted_clients", [])),
                 "rejected_clients": list(agg_meta.get("rejected_clients", [])),
@@ -538,6 +542,8 @@ class FederatedSimulator:
                 det_tel["cr_sac"] = dict(agg_meta["cr_sac"])
             if isinstance(agg_meta.get("facs_fl"), dict):
                 det_tel["facs_fl"] = dict(agg_meta["facs_fl"])
+            if isinstance(agg_meta.get("cag"), dict):
+                det_tel["cag"] = dict(agg_meta["cag"])
             round_record["defense_telemetry"] = det_tel
         operation_estimate = agg_meta.get("approximate_aggregation_operation_count")
         if isinstance(operation_estimate, dict) and isinstance(

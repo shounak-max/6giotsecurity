@@ -159,6 +159,14 @@ class FederatedServer:
                 kwargs["round_idx"] = int(round_idx)
             if "forward_fn" in sig.parameters:
                 kwargs["forward_fn"] = self._eval_weights_forward
+            if "server_model" in sig.parameters:
+                kwargs["server_model"] = self.global_model
+            if "model_type" in sig.parameters:
+                kwargs["model_type"] = self.model_type
+            if "model_kwargs" in sig.parameters:
+                kwargs["model_kwargs"] = self.model_kwargs
+            if "num_classes" in sig.parameters:
+                kwargs["num_classes"] = self.num_classes
 
             aggregation_cpu_start_ns = time.process_time_ns()
             aggregation_wall_start_ns = time.perf_counter_ns()

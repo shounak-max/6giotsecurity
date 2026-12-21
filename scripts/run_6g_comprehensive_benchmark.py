@@ -50,7 +50,9 @@ import fl_ids.utils.metrics as fl_metrics
 from fl_ids.attacks import (
     AdaptiveAttacker,
     AdditiveBackdoorAttack,
+    DDoSPoisoningAttack,
     LabelFlipAttack,
+    MQTTPoisoningAttack,
     RandomNoiseAttack,
     SignFlipAttack,
     SubspaceAwareBackdoorAttack,
@@ -64,9 +66,12 @@ from fl_ids.data.synthetic import RARE_CLASSES as LEGACY_RARE_CLASSES
 from fl_ids.data.synthetic import generate_synthetic_netflow
 from fl_ids.data.synthetic_6g import generate_6g_iot_netflow
 from fl_ids.defense import (
+    ClasswiseRiskGuard,
     CoherenceRestoredSpectralAngularConsensus,
     CoherenceRestoredSpectralAngularConsensusNoMomentum,
+    ConformalAttributionGate,
     CoordinateMedian,
+    FaCSFL,
     FedAvg,
     FLTrust,
     FoolsGold,
@@ -101,6 +106,9 @@ ALL_DEFENSES: List[str] = [
     "repguard",
     "cr_sac",
     "cr_sac_no_momentum",
+    "facs_fl",
+    "cag",
+    "classwise_risk_guard",
 ]
 
 DEFAULT_ATTACKS: List[str] = [
@@ -126,6 +134,8 @@ ALL_ATTACKS: List[str] = DEFAULT_ATTACKS + [
     "sybil_cohort",
     "free_rider",
     "slow_drift",
+    "ddos",
+    "mqtt",
 ]
 
 ALL_SLICE_PROFILES: List[str] = ["URLLC", "mMTC", "eMBB", "RIS"]
@@ -352,6 +362,7 @@ def build_defense(
     defense_name: str,
     num_malicious: int = 2,
     defense_overrides: Optional[Dict[str, Any]] = None,
+    seed: Optional[int] = None,
 ) -> Any:
     """Instantiates benchmark defenses using safe signature filtering."""
     name = defense_name.lower()
@@ -373,6 +384,8 @@ def build_defense(
         return FLTrust()
     if name == "repguard":
         return RepGuard()
+    if name == "facs_fl":
+        return FaCSFL(**_filter_kwargs_for_callable(FaCSFL, overrides))
     if name in {"cr_sac", "cr_sac_no_momentum"}:
         defaults = {
             "client_clip_norm": 10.0,
@@ -394,6 +407,23 @@ def build_defense(
             cls = CoherenceRestoredSpectralAngularConsensus
             defaults["enable_momentum"] = overrides.get("enable_momentum", True)
         return cls(**_filter_kwargs_for_callable(cls, defaults))
+    if name == "cag":
+        defaults = {
+            "alpha": 0.05,
+            "null_model_count": 320,
+            "random_seed": int(seed or 0),
+        }
+        defaults.update(overrides)
+        return ConformalAttributionGate(
+            **_filter_kwargs_for_callable(ConformalAttributionGate, defaults)
+        )
+    if name == "classwise_risk_guard":
+        defaults = {"max_class_loss_increase": 0.0}
+        defaults.update(overrides)
+        return ClasswiseRiskGuard(
+            base_aggregator=FaCSFL(),
+            **_filter_kwargs_for_callable(ClasswiseRiskGuard, defaults)
+        )
 
     raise ValueError(f"Unknown defense: {defense_name}")
 
@@ -537,6 +567,20 @@ def build_attack(
             boost_factor=2.0,
         )
         return AdaptiveAttacker(base_attack=base, max_norm_deviation=2.0), base
+    if name == "ddos":
+        atk = DDoSPoisoningAttack(
+            **_filter_kwargs_for_callable(
+                DDoSPoisoningAttack, {"target_class": backdoor_target_class}
+            )
+        )
+        return atk, atk
+    if name == "mqtt":
+        atk = MQTTPoisoningAttack(
+            **_filter_kwargs_for_callable(
+                MQTTPoisoningAttack, {"target_class": backdoor_target_class}
+            )
+        )
+        return atk, atk
 
     raise ValueError(f"Unknown attack: {attack_name}")
 
@@ -649,25 +693,30 @@ def run_single_trial(
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    X, labels, rare_classes, num_classes, _ = load_benchmark_dataset(
+    X, labels, rare_classes, num_classes, dataset_meta = load_benchmark_dataset(
         dataset_name=dataset_name,
         n_samples=n_samples,
         n_features=n_features,
         seed=seed,
     )
+    class_names = {
+        int(class_id): str(class_name)
+        for class_id, class_name in dataset_meta.get("class_names", {}).items()
+    }
     actual_features = X.shape[1]
 
     X_clients, y_clients, X_root, y_root = LeakageFreePreprocessor.extract_disjoint_root_set(
         X, labels, root_size=min(root_size, max(20, len(X) // 10)), random_state=seed
     )
-    preproc = LeakageFreePreprocessor(random_state=seed)
-    X_clients_scaled = preproc.fit_transform(X_clients)
-    X_root_scaled = preproc.transform(X_root)
+    n_test = max(1, int(len(X_clients) * 0.25))
+    n_train = len(X_clients) - n_test
+    X_train_raw, y_train = X_clients[:n_train], y_clients[:n_train]
+    X_test_raw, y_test = X_clients[n_train:], y_clients[n_train:]
 
-    n_test = max(1, int(len(X_clients_scaled) * 0.25))
-    n_train = len(X_clients_scaled) - n_test
-    X_train, y_train = X_clients_scaled[:n_train], y_clients[:n_train]
-    X_test, y_test = X_clients_scaled[n_train:], y_clients[n_train:]
+    preproc = LeakageFreePreprocessor(random_state=seed)
+    X_train = preproc.fit_transform(X_train_raw)
+    X_test = preproc.transform(X_test_raw)
+    X_root_scaled = preproc.transform(X_root)
 
     canary = NaiveBayesCanary()
     canary_result = canary.audit(X_train, y_train, X_test, y_test)
@@ -721,6 +770,7 @@ def run_single_trial(
         defense_name=defense_name,
         num_malicious=len(malicious_ids),
         defense_overrides=defense_overrides,
+        seed=seed,
     )
     if hasattr(aggregator, "reset_state"):
         aggregator.reset_state()
@@ -904,6 +954,9 @@ def run_single_trial(
         "defense": defense_name,
         "attack": attack_name,
         "dataset": dataset_name,
+        "dataset_class_names": {str(k): v for k, v in class_names.items()},
+        "class_7_name": class_names.get(7, "Class 7"),
+        "class_8_name": class_names.get(8, "Class 8"),
         "model_type": model_type,
         "slice_type": slice_type,
         "compression": compression,
@@ -931,10 +984,10 @@ def run_single_trial(
         "accuracy": _pick_float([ext_metrics, research_metrics, final_rec], ("accuracy",)),
         "balanced_accuracy": _pick_float([ext_metrics, research_metrics, final_rec], ("balanced_accuracy",)),
         "macro_f1": _pick_float([ext_metrics, research_metrics, final_rec], ("macro_f1",)),
-        "mqtt_flood_recall": _pick_float([ext_metrics, research_metrics], ("recall_class_7",)),
-        "mqtt_flood_f1": _pick_float([ext_metrics, research_metrics], ("f1_class_7",)),
-        "mqtt_malformed_recall": _pick_float([ext_metrics, research_metrics], ("recall_class_8",)),
-        "mqtt_malformed_f1": _pick_float([ext_metrics, research_metrics], ("f1_class_8",)),
+        "class_7_recall": _pick_float([ext_metrics, research_metrics], ("recall_class_7",)),
+        "class_7_f1": _pick_float([ext_metrics, research_metrics], ("f1_class_7",)),
+        "class_8_recall": _pick_float([ext_metrics, research_metrics], ("recall_class_8",)),
+        "class_8_f1": _pick_float([ext_metrics, research_metrics], ("f1_class_8",)),
         "rare_class_mean_recall": _pick_float([ext_metrics, research_metrics, final_rec], ("rare_class_mean_recall",)),
         "tail_class_macro_f1": _pick_float([research_metrics, ext_metrics], ("tail_class_macro_f1",)),
         "youden_j": _pick_float([research_metrics, ext_metrics], ("youden_j",)),
@@ -992,6 +1045,14 @@ def run_single_trial(
         ),
         "aggregation_wall_time_sec": float(
             sum(float(r.get("aggregation_wall_time_sec", 0.0)) for r in history)
+        ),
+        "aggregation_cpu_time_per_round_sec": float(
+            sum(float(r.get("aggregation_cpu_time_sec", 0.0)) for r in history)
+            / max(1, int(num_rounds))
+        ),
+        "aggregation_wall_time_per_round_sec": float(
+            sum(float(r.get("aggregation_wall_time_sec", 0.0)) for r in history)
+            / max(1, int(num_rounds))
         ),
         "aggregation_process_cpu_time_ns": int(
             sum(int(r.get("aggregation_process_cpu_time_ns", 0)) for r in history)
@@ -1051,10 +1112,10 @@ def summarize_trial_group(trials: List[Dict[str, Any]]) -> Dict[str, Any]:
         "accuracy",
         "balanced_accuracy",
         "macro_f1",
-        "mqtt_flood_recall",
-        "mqtt_flood_f1",
-        "mqtt_malformed_recall",
-        "mqtt_malformed_f1",
+        "class_7_recall",
+        "class_7_f1",
+        "class_8_recall",
+        "class_8_f1",
         "rare_class_mean_recall",
         "tail_class_macro_f1",
         "youden_j",
@@ -1083,6 +1144,8 @@ def summarize_trial_group(trials: List[Dict[str, Any]]) -> Dict[str, Any]:
         "estimated_total_system_energy_mj",
         "aggregation_cpu_time_sec",
         "aggregation_wall_time_sec",
+        "aggregation_cpu_time_per_round_sec",
+        "aggregation_wall_time_per_round_sec",
         "round_energy_efficiency_bits_per_j",
         "availability_ratio",
         "simulated_unavailable_clients",
@@ -1100,6 +1163,16 @@ def summarize_trial_group(trials: List[Dict[str, Any]]) -> Dict[str, Any]:
         else:
             summary[f"{key}_mean"] = 0.0
             summary[f"{key}_std"] = 0.0
+    labels = trials[0].get("dataset_class_names", {}) if trials else {}
+    if labels.get("7") == "MQTT_Flood" and labels.get("8") == "MQTT_Malformed":
+        for alias, metric in (
+            ("mqtt_flood_recall", "class_7_recall"),
+            ("mqtt_flood_f1", "class_7_f1"),
+            ("mqtt_malformed_recall", "class_8_recall"),
+            ("mqtt_malformed_f1", "class_8_f1"),
+        ):
+            for suffix in ("mean", "std"):
+                summary[f"{alias}_{suffix}"] = summary[f"{metric}_{suffix}"]
     return summary
 
 
@@ -1117,7 +1190,9 @@ def summarize_slice_telemetry(
         "outage_probability",
         "effective_snr_db",
         "spectral_efficiency_bps_hz",
-        "energy_efficiency_bits_per_joule",
+        "energy_efficiency_bits_per_j",
+        "tx_energy_efficiency_bits_per_j",
+        "round_energy_efficiency_bits_per_j",
         "energy_mj",
         "total_energy_mj",
         "round_energy_mj",
@@ -1240,10 +1315,10 @@ def build_availability_impact(
     metrics = (
         "accuracy",
         "macro_f1",
-        "mqtt_flood_recall",
-        "mqtt_flood_f1",
-        "mqtt_malformed_recall",
-        "mqtt_malformed_f1",
+        "class_7_recall",
+        "class_7_f1",
+        "class_8_recall",
+        "class_8_f1",
         "rare_class_mean_recall",
         "detection_f1",
         "estimated_active_client_round_energy_mj",
@@ -1357,6 +1432,41 @@ def format_significance_markdown(
 ) -> str:
     """Formats summary metrics and Wilcoxon/TOST/bootstrap CI results into Markdown."""
     config = experiment_config or {}
+    dataset_name = str(config.get("dataset", "")).lower()
+    class_names = {
+        int(class_id): str(class_name)
+        for class_id, class_name in config.get("dataset_class_names", {}).items()
+    }
+    class_7_name = class_names.get(7, "Class 7")
+    class_8_name = class_names.get(8, "Class 8")
+    synthetic_datasets = {
+        "6g",
+        "synthetic_6g",
+        "6g_iot_netflow",
+        "synthetic",
+        "synthetic_netflow",
+    }
+    is_synthetic = dataset_name in synthetic_datasets
+    has_mqtt_labels = (
+        class_7_name.lower() == "mqtt_flood"
+        and class_8_name.lower() == "mqtt_malformed"
+    )
+    class_7_header = (
+        "MQTT Flood Recall"
+        if has_mqtt_labels
+        else f"Class 7 ({class_7_name}) Recall"
+    )
+    class_8_header = (
+        "MQTT Malformed Recall"
+        if has_mqtt_labels
+        else f"Class 8 ({class_8_name}) Recall"
+    )
+    sample_description = "synthetic samples" if is_synthetic else "sampled records"
+    mqtt_note = (
+        "MQTT_Flood and MQTT_Malformed are synthetic labels/features; no live MQTT client, broker, or packet traffic is used."
+        if has_mqtt_labels
+        else "Class-specific metrics use the dataset's actual label names; MQTT protocol traffic was not separately evaluated and no live MQTT client or broker is used."
+    )
     evaluated_cells = (
         len(config.get("attacks", []))
         * len(config.get("defenses", []))
@@ -1368,26 +1478,26 @@ def format_significance_markdown(
         (
             f"Screening matrix: {len(config.get('attacks', []))} attacks x "
             f"{len(config.get('defenses', []))} defenses x {len(config.get('seeds', []))} seeds "
-            f"= {evaluated_cells} trials; {config.get('n_samples', 'n/a')} synthetic samples, "
+            f"= {evaluated_cells} trials; {config.get('n_samples', 'n/a')} {sample_description}, "
             f"{config.get('num_rounds', 'n/a')} FL round(s), {config.get('local_epochs', 'n/a')} local epoch(s), "
             f"{config.get('model_type', 'n/a')} model."
         ),
-        "MQTT_Flood and MQTT_Malformed are synthetic labels/features; no live MQTT client, broker, or packet traffic is used. DoS availability withholds client updates in-process and generates no network traffic.",
+        f"{mqtt_note} DoS availability withholds client updates in-process and generates no network traffic.",
         "Energy and radio figures are model-based estimates, not hardware measurements. The estimator omits defense aggregation compute and attack-generated network overhead; server aggregation CPU process time is measured separately and is not physical energy.",
         "Aggregation timing covers the `aggregator.aggregate` call only (not root-gradient computation or model evaluation); it uses `process_time_ns` for process CPU and `perf_counter_ns` for elapsed wall time. The table rounds seconds to 4 decimals; nanosecond units do not imply nanosecond clock resolution or microsecond-level performance claims.",
         "",
         "## Aggregated Defense Summary by Attack",
         "",
-        "| Attack | Defense | Availability | Macro-F1 | MQTT Flood Recall | MQTT Malformed Recall | Rare Recall | Backdoor ASR | Atypical Acc | Det F1 | Inference+tx (mJ) | Est. client-round energy (mJ) | Est. system energy (mJ) | Aggregation CPU (s) | Aggregation wall (s) | Round energy efficiency (bits/J) |",
-        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        f"| Attack | Defense | Availability | Macro-F1 | {class_7_header} | {class_8_header} | Rare Recall | Backdoor ASR | Atypical Acc | Det F1 | Inference+tx (mJ) | Est. client-round energy (mJ) | Est. system energy (mJ) | Aggregation CPU (s) | Aggregation CPU/round (s) | Aggregation wall (s) | Aggregation wall/round (s) | Round energy efficiency (bits/J) |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for atk, def_map in summary_by_cell.items():
         for d_name, st in def_map.items():
             lines.append(
                 f"| {atk} | {d_name} | {st['availability_ratio_mean']:.3f} | "
                 f"{st['macro_f1_mean']:.4f} +/- {st['macro_f1_std']:.4f} | "
-                f"{st['mqtt_flood_recall_mean']:.4f} | "
-                f"{st['mqtt_malformed_recall_mean']:.4f} | "
+                f"{st['class_7_recall_mean']:.4f} | "
+                f"{st['class_8_recall_mean']:.4f} | "
                 f"{st['rare_class_mean_recall_mean']:.4f} +/- {st['rare_class_mean_recall_std']:.4f} | "
                 f"{st['backdoor_asr_mean']:.4f} +/- {st['backdoor_asr_std']:.4f} | "
                 f"{st['atypical_acceptance_rate_mean']:.4f} | "
@@ -1396,7 +1506,9 @@ def format_significance_markdown(
                 f"{st['estimated_active_client_round_energy_mj_mean']:.4f} | "
                 f"{st['estimated_total_system_energy_mj_mean']:.4f} | "
                 f"{st['aggregation_cpu_time_sec_mean']:.4f} | "
+                f"{st['aggregation_cpu_time_per_round_sec_mean']:.4f} | "
                 f"{st['aggregation_wall_time_sec_mean']:.4f} | "
+                f"{st['aggregation_wall_time_per_round_sec_mean']:.4f} | "
                 f"{st['round_energy_efficiency_bits_per_j_mean']:.2f} |"
             )
 
@@ -1541,7 +1653,9 @@ def run_benchmark_suite(
     summary_by_slice_profile: Dict[str, Dict[str, Any]] = {}
 
     proposed_def = proposed_defense or (
-        "cr_sac" if "cr_sac" in defenses else defenses[-1]
+        "facs_fl"
+        if "facs_fl" in defenses
+        else ("cr_sac" if "cr_sac" in defenses else defenses[-1])
     )
     if proposed_def not in defenses:
         raise ValueError(f"proposed_defense {proposed_def!r} must be included in defenses")
@@ -1670,6 +1784,16 @@ def run_benchmark_suite(
     primary_best_defenses = select_best_defenses(primary_summary)
     dataset_status = inspect_nftoniotv2_dir("nftoniotv2")
     elapsed_sec = time.time() - t0
+    first_trial = next(
+        (
+            trials[0]
+            for attack_records in primary_records.values()
+            for trials in attack_records.values()
+            if trials
+        ),
+        {},
+    )
+    dataset_class_names = first_trial.get("dataset_class_names", {})
 
     payload = {
         "config": {
@@ -1679,6 +1803,7 @@ def run_benchmark_suite(
             "attacks": list(attacks),
             "seeds": list(seeds),
             "dataset": dataset_name,
+            "dataset_class_names": dataset_class_names,
             "n_samples": int(n_samples),
             "n_features": int(n_features),
             "num_clients": int(num_clients),
@@ -1689,7 +1814,7 @@ def run_benchmark_suite(
                 "in-process simulated client-update unavailability; no network traffic generated"
             ),
             "mqtt_scope": (
-                "MQTT_Flood and MQTT_Malformed synthetic labels/features included; no live MQTT client or broker"
+                "MQTT labels are synthetic only when present; no live MQTT client or broker is used"
             ),
             "local_epochs": int(local_epochs),
             "model_type": model_type,

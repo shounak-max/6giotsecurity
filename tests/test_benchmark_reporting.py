@@ -18,15 +18,25 @@ from scripts.optimize_pareto_defense import (
     run_pareto_optimization,
 )
 from scripts.run_6g_comprehensive_benchmark import (
+    ALL_ATTACKS,
     ALL_COMPRESSION_MODES,
     ALL_SLICE_PROFILES,
     DEFAULT_ATTACKS,
+    ALL_DEFENSES,
+    build_attack,
     build_availability_impact,
+    build_defense,
     inspect_nftoniotv2_dir,
     parse_args as parse_bench_args,
+    format_significance_markdown,
     run_benchmark_suite,
+    run_single_trial,
     select_best_defenses,
+    summarize_slice_telemetry,
+    summarize_trial_group,
 )
+from fl_ids.attacks import DDoSPoisoningAttack, MQTTPoisoningAttack
+from fl_ids.defense.facs_fl import FaCSFL
 
 
 def test_benchmark_and_pareto_cli_defaults_meet_contract(monkeypatch):
@@ -51,6 +61,11 @@ def test_benchmark_and_pareto_cli_defaults_meet_contract(monkeypatch):
     assert set(pareto_args.slice_profiles) == {"URLLC", "mMTC", "eMBB", "RIS"}
     assert ALL_COMPRESSION_MODES == ["none", "topk"]
     assert ALL_SLICE_PROFILES == ["URLLC", "mMTC", "eMBB", "RIS"]
+
+
+def test_comprehensive_benchmark_can_build_registered_facs_defense():
+    assert "facs_fl" in ALL_DEFENSES
+    assert isinstance(build_defense("facs_fl"), FaCSFL)
 
 
 def test_inspect_nftoniotv2_schema_only_and_traffic_detection(tmp_path):
@@ -110,6 +125,32 @@ def test_best_defense_selection_reports_energy_ties():
     ]
     assert selection["pooled"]["best_mean_macro_f1"] == ["fltrust"]
     assert selection["pooled"]["best_mean_estimated_round_energy_efficiency"] == ["fedavg", "fltrust"]
+
+
+def test_significance_report_uses_real_dataset_class_names():
+    report = format_significance_markdown(
+        summary_by_cell={},
+        comparisons={},
+        proposed_defense="fedavg",
+        experiment_config={
+            "dataset": "NF-ToN-IoT-V2",
+            "dataset_class_names": {"7": "ransomware", "8": "scanning"},
+            "attacks": ["none"],
+            "defenses": ["fedavg"],
+            "seeds": [42],
+            "n_samples": 2500,
+            "num_rounds": 5,
+            "local_epochs": 1,
+            "model_type": "mlp",
+        },
+    )
+
+    assert "2500 sampled records" in report
+    assert "2500 synthetic samples" not in report
+    assert "Class 7 (ransomware) Recall" in report
+    assert "Class 8 (scanning) Recall" in report
+    assert "MQTT Flood Recall" not in report
+    assert "MQTT protocol traffic was not separately evaluated" in report
 
 
 def test_end_to_end_benchmark_pareto_and_verified_report(tmp_path):
@@ -596,3 +637,107 @@ def test_nan_preservation_and_full_pareto_significance_surfacing(tmp_path):
             abs_tol=1e-6,
             rel_tol=1e-5,
         )
+
+
+def test_all_21_attacks_registered_and_ddos_mqtt_wired():
+    """Verifies ALL_ATTACKS contains 21 attacks including standalone ddos and mqtt."""
+    import numpy as np
+
+    assert len(ALL_ATTACKS) == 21
+    assert len(set(ALL_ATTACKS)) == 21
+    assert "ddos" in ALL_ATTACKS
+    assert "mqtt" in ALL_ATTACKS
+
+    ddos_atk, ddos_trig = build_attack("ddos", n_features=48, backdoor_target_class=0)
+    assert isinstance(ddos_atk, DDoSPoisoningAttack)
+    assert ddos_trig is ddos_atk
+
+    mqtt_atk, mqtt_trig = build_attack("mqtt", n_features=48, backdoor_target_class=0)
+    assert isinstance(mqtt_atk, MQTTPoisoningAttack)
+    assert mqtt_trig is mqtt_atk
+
+    X_sample = np.zeros((4, 48), dtype=np.float32)
+    assert np.any(ddos_trig.apply_trigger(X_sample) != 0.0)
+    assert np.any(mqtt_trig.apply_trigger(X_sample) != 0.0)
+
+
+def test_summarize_slice_telemetry_preserves_energy_efficiency_bits_per_j():
+    """Verifies summarize_slice_telemetry uses energy_efficiency_bits_per_j (no bits_per_joule mismatch)."""
+    records_by_cell = {
+        "none": {
+            "facs_fl": [
+                {
+                    "slice_profiles_telemetry": {
+                        "URLLC": {
+                            "total_latency_ms": 0.30,
+                            "tx_latency_ms": 0.05,
+                            "throughput_mbps": 1200.0,
+                            "goodput_mbps": 900.0,
+                            "outage_probability": 0.001,
+                            "effective_snr_db": 25.0,
+                            "spectral_efficiency_bps_hz": 7.5,
+                            "energy_efficiency_bits_per_j": 4.5e9,
+                            "tx_energy_efficiency_bits_per_j": 5.0e9,
+                            "round_energy_efficiency_bits_per_j": 1.2e8,
+                            "energy_mj": 0.4,
+                        }
+                    }
+                },
+                {
+                    "slice_profiles_telemetry": {
+                        "URLLC": {
+                            "total_latency_ms": 0.32,
+                            "tx_latency_ms": 0.06,
+                            "throughput_mbps": 1100.0,
+                            "goodput_mbps": 850.0,
+                            "outage_probability": 0.002,
+                            "effective_snr_db": 24.5,
+                            "spectral_efficiency_bps_hz": 7.2,
+                            "energy_efficiency_bits_per_j": 4.3e9,
+                            "tx_energy_efficiency_bits_per_j": 4.8e9,
+                            "round_energy_efficiency_bits_per_j": 1.1e8,
+                            "energy_mj": 0.45,
+                        }
+                    }
+                },
+            ]
+        }
+    }
+
+    summary = summarize_slice_telemetry(records_by_cell, ["URLLC"])
+    urllc_stats = summary["URLLC"]["none"]["facs_fl"]
+    assert "energy_efficiency_bits_per_joule_mean" not in urllc_stats
+    assert urllc_stats["energy_efficiency_bits_per_j_mean"] == pytest.approx(4.4e9)
+    assert urllc_stats["tx_energy_efficiency_bits_per_j_mean"] == pytest.approx(4.9e9)
+    assert urllc_stats["round_energy_efficiency_bits_per_j_mean"] == pytest.approx(1.15e8)
+
+
+def test_aggregation_cpu_and_wall_time_per_round_computed_accurately():
+    """Verifies run_single_trial and summarize_trial_group compute per-round aggregation timings."""
+    trial = run_single_trial(
+        defense_name="facs_fl",
+        attack_name="none",
+        seed=3001,
+        n_samples=400,
+        n_features=48,
+        num_clients=4,
+        num_malicious=1,
+        num_rounds=2,
+        local_epochs=1,
+        model_type="residual_mlp",
+        slice_profiles=("URLLC",),
+    )
+    assert trial["aggregation_cpu_time_per_round_sec"] == pytest.approx(
+        trial["aggregation_cpu_time_sec"] / 2.0
+    )
+    assert trial["aggregation_wall_time_per_round_sec"] == pytest.approx(
+        trial["aggregation_wall_time_sec"] / 2.0
+    )
+
+    summary = summarize_trial_group([trial])
+    assert summary["aggregation_cpu_time_per_round_sec_mean"] == pytest.approx(
+        trial["aggregation_cpu_time_per_round_sec"]
+    )
+    assert summary["aggregation_wall_time_per_round_sec_mean"] == pytest.approx(
+        trial["aggregation_wall_time_per_round_sec"]
+    )

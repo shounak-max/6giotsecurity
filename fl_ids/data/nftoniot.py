@@ -105,6 +105,69 @@ def _count_csv_traffic_rows(csv_path: Path) -> Tuple[bool, int, List[str]]:
     return row_count > 0, row_count, list(header)
 
 
+def _stratified_reservoir_sample(
+    parquet_file: pq.ParquetFile,
+    columns: List[str],
+    class_quotas: Dict[str, int],
+    rng: np.random.RandomState,
+    batch_size: int = 10000,
+) -> pd.DataFrame:
+    """Uniformly samples each class while streaming the Parquet file in batches."""
+    reservoirs = {
+        class_name: pd.DataFrame(columns=columns) for class_name in class_quotas
+    }
+    reservoir_keys = {
+        class_name: np.empty(0, dtype=np.float64) for class_name in class_quotas
+    }
+
+    for batch in parquet_file.iter_batches(batch_size=batch_size, columns=columns):
+        batch_df = batch.to_pandas()
+        attack_names = batch_df["Attack"].astype(str)
+
+        for class_name, quota in class_quotas.items():
+            if quota <= 0:
+                continue
+
+            matched = batch_df.loc[attack_names == class_name]
+            if matched.empty:
+                continue
+
+            candidate_df = pd.concat(
+                [reservoirs[class_name], matched], ignore_index=True
+            )
+            candidate_keys = np.concatenate(
+                [
+                    reservoir_keys[class_name],
+                    rng.random_sample(len(matched)),
+                ]
+            )
+            if len(candidate_keys) > quota:
+                selected = np.argpartition(candidate_keys, quota - 1)[:quota]
+            else:
+                selected = np.arange(len(candidate_keys))
+
+            reservoirs[class_name] = (
+                candidate_df.iloc[selected].reset_index(drop=True)
+            )
+            reservoir_keys[class_name] = candidate_keys[selected]
+
+    insufficient = {
+        class_name: (len(reservoirs[class_name]), quota)
+        for class_name, quota in class_quotas.items()
+        if len(reservoirs[class_name]) < quota
+    }
+    if insufficient:
+        raise ValueError(
+            "NF-ToN-IoT-V2 does not contain enough rows for the requested "
+            f"class quotas (available, requested): {insufficient}"
+        )
+
+    return pd.concat(
+        [reservoirs[class_name] for class_name in class_quotas],
+        ignore_index=True,
+    )
+
+
 def inspect_nftoniotv2_availability(
     data_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -230,7 +293,11 @@ def load_nf_ton_iot_v2(
     # Disk cache check to avoid repeatedly streaming 13M rows
     cache_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "nftoniotv2", "cache")
     os.makedirs(cache_dir, exist_ok=True)
-    cache_file = os.path.join(cache_dir, f"sample_{n_samples}_{min_rare_samples}_{random_state}_{'bin' if binary else 'multi'}.parquet")
+    cache_file = os.path.join(
+        cache_dir,
+        f"sample_{n_samples}_{min_rare_samples}_{random_state}_"
+        f"{'bin' if binary else 'multi'}_reservoir_v1.parquet",
+    )
     if os.path.exists(cache_file):
         cached_df = pd.read_parquet(cache_file)
         labels = cached_df["_label"].to_numpy(dtype=np.int64)
@@ -247,10 +314,21 @@ def load_nf_ton_iot_v2(
             cached_class_names = {idx: cls_name for idx, cls_name in enumerate(ordered_classes)}
             KNOWN_RARE = {"backdoor", "mitm", "ransomware"}
             rare_classes = [int(c) for c in unique_labels if int(c) != 0 and (cached_class_names.get(int(c), "").lower() in KNOWN_RARE or float(np.mean(labels == c)) < rare_threshold_ratio)]
+        class_counts = {
+            cached_class_names[int(class_id)]: int(np.sum(labels == class_id))
+            for class_id in unique_labels
+        }
         return df_features, labels, {
+            "dataset_name": "NF-ToN-IoT-V2",
+            "n_samples": len(labels),
+            "n_features": df_features.shape[1],
             "num_classes": len(unique_labels),
             "class_names": cached_class_names,
+            "class_counts": class_counts,
             "rare_classes": rare_classes,
+            "rare_class_names": [
+                cached_class_names[class_id] for class_id in rare_classes
+            ],
             "class_proportions": {c: float(np.mean(labels == c)) for c in unique_labels},
             "feature_names": list(df_features.columns),
         }
@@ -285,34 +363,9 @@ def load_nf_ton_iot_v2(
         elif diff < 0:
             class_quotas["Benign"] += abs(diff)
 
-        collected_dfs = {cls_name: [] for cls_name in class_quotas}
-        counts_collected = {cls_name: 0 for cls_name in class_quotas}
-
-        # Stream batches until quotas are satisfied (batch_size=10000 prevents Windows commit spikes)
-        batch_size = 10000
-        for batch in pf.iter_batches(batch_size=batch_size, columns=cols_to_load):
-            batch_df = batch.to_pandas()
-            for cls_name, quota in class_quotas.items():
-                needed = quota - counts_collected[cls_name]
-                if needed <= 0:
-                    continue
-                match_mask = (batch_df["Attack"] == cls_name)
-                matched_rows = batch_df[match_mask]
-                if len(matched_rows) > 0:
-                    take = matched_rows.iloc[:needed]
-                    collected_dfs[cls_name].append(take)
-                    counts_collected[cls_name] += len(take)
-
-            # Check if all quotas satisfied
-            if all(counts_collected[c] >= class_quotas[c] for c in class_quotas):
-                break
-
-        # Concatenate collected parts
-        all_parts = []
-        for cls_name, parts in collected_dfs.items():
-            if parts:
-                all_parts.append(pd.concat(parts, ignore_index=True))
-        df = pd.concat(all_parts, ignore_index=True)
+        df = _stratified_reservoir_sample(
+            pf, cols_to_load, class_quotas, rng
+        )
     else:
         # Full dataset load (warning: requires sufficient RAM)
         df = pf.read(columns=cols_to_load).to_pandas()

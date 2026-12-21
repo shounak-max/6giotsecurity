@@ -12,6 +12,8 @@ from fl_ids.defense.cr_sac import (
     CoherenceRestoredSpectralAngularConsensusNoMomentum,
 )
 from fl_ids.defense.facs_fl import FaCSFL
+from fl_ids.defense.conformal_attribution import ConformalAttributionGate
+from fl_ids.defense.classwise_risk_guard import ClasswiseRiskGuard
 
 __all__ = [
     "BaseAggregator",
@@ -27,6 +29,8 @@ __all__ = [
     "CoherenceRestoredSpectralAngularConsensus",
     "CoherenceRestoredSpectralAngularConsensusNoMomentum",
     "FaCSFL",
+    "ConformalAttributionGate",
+    "ClasswiseRiskGuard",
 ]
 
 

@@ -79,6 +79,7 @@ def test_registry_listings_and_validation():
     assert "mlp" in list_supported_models()
     assert "residual_mlp" in list_supported_models()
     assert "cr_sac" in list_supported_defenses()
+    assert "cag" in list_supported_defenses()
     assert "facs_fl" in list_supported_defenses()
     for atk in (
         "alie",
