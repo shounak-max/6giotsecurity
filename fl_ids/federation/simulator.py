@@ -292,8 +292,12 @@ class FederatedSimulator:
         forward_flops = self.server.estimate_model_flops()
         avg_samples = float(np.mean(list(client_sample_counts.values()))) if client_sample_counts else 1.0
         avg_epochs = float(np.mean([c.local_epochs for c in self.clients])) if self.clients else 1.0
+        energy_samples = max(1, int(round(avg_samples)))
+        energy_epochs = max(1, int(round(avg_epochs)))
         # Local training uses ~3x forward FLOPs per sample per epoch (forward + backward + update)
-        round_flops_per_client = int(round(3.0 * forward_flops * avg_samples * avg_epochs))
+        round_flops_per_client = int(
+            round(3.0 * forward_flops * energy_samples * energy_epochs)
+        )
 
         slice_candidate_kwargs: Dict[str, Any] = {
             "payload_bytes": avg_payload_bytes,
@@ -308,12 +312,14 @@ class FederatedSimulator:
         slice_metrics = slice_fn(**_filter_callable_kwargs(slice_fn, slice_candidate_kwargs))
 
         energy_candidate_kwargs: Dict[str, Any] = {
-            "flops": round_flops_per_client,
+            "flops": forward_flops,
             "payload_bytes": avg_payload_bytes,
             "slice_type": slice_type,
             "snr_db": snr_db,
             "ris_elements": ris_elements,
             "ris_enabled": ris_enabled,
+            "local_epochs": energy_epochs,
+            "samples_per_client": energy_samples,
         }
         energy_res = energy_fn(**_filter_callable_kwargs(energy_fn, energy_candidate_kwargs))
 

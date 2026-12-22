@@ -151,11 +151,15 @@ def _partition_concentrated(
     concentrate_all_rare: bool = False,
     rare_class_ids: Optional[Sequence[int]] = None,
     concentrated_class_id: int = CONCENTRATED_CLASS_ID,
+    fixed_holder_mass: bool = False,
 ) -> Tuple[Dict[int, Tuple[np.ndarray, np.ndarray]], List[int], Dict]:
     if k < 1 or k > NUM_CLIENTS:
         raise ValueError("k must be between 1 and 10")
+    if fixed_holder_mass and k >= NUM_CLIENTS:
+        raise ValueError("fixed-holder-mass requires at least one typical client")
     rng = np.random.RandomState(seed)
     holders = list(range(k))
+    typical_ids = [cid for cid in range(NUM_CLIENTS) if cid not in holders]
     client_indices = {cid: [] for cid in range(NUM_CLIENTS)}
     classes = np.unique(y_train)
     concentrated = (
@@ -165,6 +169,25 @@ def _partition_concentrated(
     )
     if concentrate_all_rare:
         concentrated = set(int(cid) for cid in concentrated)
+
+    def distribute(indices: np.ndarray, client_ids: Sequence[int]) -> None:
+        if not len(indices):
+            return
+        if not client_ids:
+            raise ValueError("cannot distribute background samples to an empty group")
+        if dirichlet_background:
+            proportions = rng.dirichlet(np.repeat(0.3, len(client_ids)))
+        else:
+            proportions = np.ones(len(client_ids), dtype=np.float64) / len(client_ids)
+        expected = proportions * len(indices)
+        counts = np.floor(expected).astype(int)
+        remainder = len(indices) - int(counts.sum())
+        if remainder:
+            order = np.argsort(-(expected - counts))
+            counts[order[:remainder]] += 1
+        split = np.split(indices, np.cumsum(counts)[:-1])
+        for cid, client_part in zip(client_ids, split):
+            client_indices[cid].extend(client_part.tolist())
 
     for cls in classes:
         idx = np.where(y_train == cls)[0]
@@ -179,6 +202,12 @@ def _partition_concentrated(
             parts = np.array_split(idx, k)
             for holder_idx, holder in enumerate(holders):
                 client_indices[holder].extend(parts[holder_idx].tolist())
+        elif fixed_holder_mass:
+            # Keep the holder group's share of ordinary background data at the
+            # one-client baseline (1/N), regardless of the number of holders.
+            background_holder_count = int(np.floor(len(idx) / NUM_CLIENTS + 0.5))
+            distribute(idx[:background_holder_count], holders)
+            distribute(idx[background_holder_count:], typical_ids)
         else:
             if dirichlet_background:
                 proportions = rng.dirichlet(np.repeat(0.3, NUM_CLIENTS))
@@ -223,7 +252,21 @@ def _partition_concentrated(
         "client_sample_counts": {
             cid: int(len(datasets[cid][1])) for cid in range(NUM_CLIENTS)
         },
+        "fixed_holder_mass": bool(fixed_holder_mass),
+        "holder_sample_count": int(sum(len(datasets[cid][1]) for cid in holders)),
+        "holder_sample_fraction": float(
+            sum(len(datasets[cid][1]) for cid in holders) / max(1, len(y_train))
+        ),
     }
+    background_mask = ~np.isin(y_train, list(concentrated))
+    metadata["holder_background_sample_count"] = int(
+        sum(np.sum(~np.isin(datasets[cid][1], list(concentrated))) for cid in holders)
+    )
+    metadata["background_sample_count"] = int(np.sum(background_mask))
+    metadata["holder_background_fraction"] = float(
+        metadata["holder_background_sample_count"]
+        / max(1, metadata["background_sample_count"])
+    )
     return datasets, holders, metadata
 
 
@@ -262,6 +305,7 @@ def _run_trial(
     concentrate_all_rare: bool = False,
     poison: bool = False,
     concentrated_class_id: int = CONCENTRATED_CLASS_ID,
+    fixed_holder_mass: bool = False,
 ) -> Dict:
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -272,6 +316,11 @@ def _run_trial(
     )
     metadata = split["metadata"]
     rare_class_ids = [int(cid) for cid in metadata["rare_classes"]]
+    if concentrated_class_id not in rare_class_ids:
+        raise ValueError(
+            f"class {concentrated_class_id} is not in this sample's rare classes: "
+            f"{rare_class_ids}"
+        )
     if concentrate_all_rare:
         concentrated = rare_class_ids
     else:
@@ -287,6 +336,7 @@ def _run_trial(
             concentrate_all_rare=True,
             rare_class_ids=rare_class_ids,
             concentrated_class_id=concentrated_class_id,
+            fixed_holder_mass=fixed_holder_mass,
         )
     else:
         datasets, holders, partition = _partition_concentrated(
@@ -297,6 +347,7 @@ def _run_trial(
             dirichlet_background=dirichlet_background,
             concentrate_all_rare=False,
             concentrated_class_id=concentrated_class_id,
+            fixed_holder_mass=fixed_holder_mass,
         )
 
     malicious_ids = [0, 1] if poison else []
@@ -320,6 +371,8 @@ def _run_trial(
         aggregator = ForcedInclusionMultiKrum(num_malicious=f, holders=holders)
     elif arm == "trimmed_mean":
         aggregator = TrimmedMean(trim_fraction=0.2)
+    elif arm == "coordinate_median":
+        aggregator = CoordinateMedian()
     elif arm == "fltrust":
         aggregator = FLTrust()
     elif arm == "holder_dropped_fedavg":
@@ -350,6 +403,12 @@ def _run_trial(
         atypical_client_ids=holders,
         rare_class_ids=rare_class_ids,
         backdoor_target_class=0,
+        enable_6g_profiling=True,
+        edge_profile_config={
+            "slice_type": "URLLC",
+            "snr_db": 20.0,
+            "ris_elements": 64,
+        },
     )
 
     if placebo and arm == "fedavg":
@@ -445,6 +504,27 @@ def _run_trial(
         list(row.get("accepted_atypical_client_ids", []))
         for row in history
     ]
+    edge_metrics = [row["edge_6g_metrics"] for row in history]
+    estimated_system_energy_mj = float(
+        sum(
+            float(metric["round_energy_mj"])
+            * int(row["num_clients_available"])
+            for row, metric in zip(history, edge_metrics)
+        )
+    )
+    estimated_transmitted_bits = float(
+        sum(
+            float(metric["avg_payload_bytes"])
+            * 8.0
+            * int(row["num_clients_available"])
+            for row, metric in zip(history, edge_metrics)
+        )
+    )
+    energy_efficiency_bits_per_j = (
+        estimated_transmitted_bits / (estimated_system_energy_mj * 1.0e-3)
+        if estimated_system_energy_mj > 0.0
+        else 0.0
+    )
     result = {
         "seed": int(seed),
         "arm": arm,
@@ -458,6 +538,9 @@ def _run_trial(
         "holders": holders,
         "partition": partition,
         "concentrated_class_id": concentrated_class_id,
+        "fixed_holder_mass": bool(fixed_holder_mass),
+        "holder_sample_fraction": float(partition["holder_sample_fraction"]),
+        "holder_background_fraction": float(partition["holder_background_fraction"]),
         "concentrated_class_recall": concentrated_recall,
         "test_positive_count": int(np.sum(y_test == concentrated_class_id)),
         "test_sample_count": int(len(y_test)),
@@ -467,6 +550,24 @@ def _run_trial(
         "holder_acceptance": holder_acceptance,
         "accepted_holder_count_per_round": accepted_holder_counts,
         "accepted_holder_ids_per_round": accepted_holder_ids,
+        "energy_estimation": {
+            "basis": (
+                "modeled FLOPs and uplink energy using the repository's 6G edge "
+                "profile; not a hardware power measurement"
+            ),
+            "slice_type": "URLLC",
+            "snr_db": 20.0,
+            "ris_elements": 64,
+            "estimated_total_system_energy_mj": estimated_system_energy_mj,
+            "mean_round_energy_mj_per_active_client": float(
+                np.mean([metric["round_energy_mj"] for metric in edge_metrics])
+            ),
+            "estimated_uplink_energy_mj": float(
+                sum(metric["tx_energy_mj"] * int(row["num_clients_available"])
+                    for row, metric in zip(history, edge_metrics))
+            ),
+            "estimated_round_energy_efficiency_bits_per_j": energy_efficiency_bits_per_j,
+        },
         "holder_acceptance_minimum_by_round": max(0, k - f),
         "holder_acceptance_lower_bound_violations": int(
             sum(
@@ -509,6 +610,21 @@ def _summarize_trials(trials: Sequence[Dict]) -> Dict:
         "holder_acceptance": _mean_ci([
             float(row["holder_acceptance"]) for row in trials
         ]),
+        "estimated_total_system_energy_mj": _mean_ci([
+            float(row["energy_estimation"]["estimated_total_system_energy_mj"])
+            for row in trials
+        ]),
+        "estimated_round_energy_efficiency_bits_per_j": _mean_ci([
+            float(
+                row["energy_estimation"][
+                    "estimated_round_energy_efficiency_bits_per_j"
+                ]
+            )
+            for row in trials
+        ]),
+        "runtime_seconds": _mean_ci([
+            float(row["runtime_seconds"]) for row in trials
+        ]),
         "asr": (
             _mean_ci([float(row["asr"]) for row in trials if row["asr"] is not None])
             if any(row["asr"] is not None for row in trials)
@@ -538,6 +654,30 @@ def main() -> None:
     parser.add_argument("--samples", type=int, default=2500)
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument(
+        "--f-values",
+        nargs="+",
+        type=int,
+        default=[1, 2, 3],
+        help="Attacker-bound values to sweep; default is 1 2 3.",
+    )
+    parser.add_argument(
+        "--k-values",
+        nargs="+",
+        type=int,
+        default=None,
+        help="Holder counts to sweep for each f; default uses the configured f-relative cells.",
+    )
+    parser.add_argument(
+        "--fixed-holder-mass",
+        action="store_true",
+        help="Fix total background mass assigned to holders at the one-client baseline.",
+    )
+    parser.add_argument(
+        "--include-comparator-defenses",
+        action="store_true",
+        help="Also evaluate coordinate median, trimmed mean, and FLTrust in each sweep cell.",
+    )
+    parser.add_argument(
         "--mode",
         choices=["all", "sweep", "controls", "layout", "longer", "poisoning"],
         default="sweep",
@@ -554,12 +694,25 @@ def main() -> None:
     seeds = [int(seed) for seed in args.seeds]
     if len(seeds) < 2:
         raise ValueError("at least two seeds are required")
+    f_values = sorted(set(args.f_values))
+    if not f_values or any(f < 1 or 2 * f + 3 > NUM_CLIENTS for f in f_values):
+        raise ValueError("f values must satisfy 1 <= f and 2f+3 <= NUM_CLIENTS")
+    if args.k_values is not None and (
+        not args.k_values
+        or any(k < 1 or k > NUM_CLIENTS for k in args.k_values)
+    ):
+        raise ValueError("k values must be between 1 and NUM_CLIENTS")
+    if args.fixed_holder_mass and args.mode in ("all", "poisoning"):
+        raise ValueError(
+            "--fixed-holder-mass is incompatible with the mode's k=10 poisoning "
+            "case, which has no typical clients."
+        )
 
     total_start = time.perf_counter()
     report: Dict = {
         "experiment": "reviewer_evidence_real_nf_ton_iot_v2",
         "date": time.strftime("%Y-%m-%d"),
-        "requested_seed_scale": "20 seeds (30 requested if runtime permits)",
+        "requested_seed_scale": f"{len(seeds)} seeds",
         "seeds": seeds,
         "sampler_config": {
             "dataset": "NF-ToN-IoT-V2",
@@ -569,10 +722,27 @@ def main() -> None:
             "train_test_split": "75/25 after disjoint root extraction",
             "num_rounds": int(args.rounds),
             "num_clients": NUM_CLIENTS,
+            "f_values": f_values,
+            "k_values": (
+                sorted(set(args.k_values))
+                if args.k_values is not None
+                else "f-relative default"
+            ),
+            "fixed_holder_mass": bool(args.fixed_holder_mass),
+            "comparator_defenses": (
+                ["coordinate_median", "trimmed_mean", "fltrust"]
+                if args.include_comparator_defenses
+                else []
+            ),
+            "holder_background_mass_protocol": (
+                "one-client baseline share per ordinary class"
+                if args.fixed_holder_mass
+                else "standard partition"
+            ),
             "batch_size": 64,
             "local_epochs": 1,
             "learning_rate": 0.005,
-            "concentrated_class_id": CONCENTRATED_CLASS_ID,
+            "concentrated_class_id": int(args.concentrated_class_id),
         },
         "sweep_f_k": {},
         "controls": {},
@@ -582,29 +752,36 @@ def main() -> None:
     }
 
     print(
-        f"Running 20-seed-scale review evidence: seeds={seeds}, "
-        f"samples={args.samples}, rounds={args.rounds}"
-    )
-    print(
-        "Seed count is 20 rather than 30 in the default: 30 would require "
-        "substantially more runtime across the f/k, control, layout, longer-training "
-        "and poisoning matrices."
+        f"Running review evidence: seeds={seeds}, samples={args.samples}, "
+        f"rounds={args.rounds}, fixed_holder_mass={args.fixed_holder_mass}"
     )
 
     nonzero_cells = []
-    for f in (1, 2, 3):
-        k_values = [x for x in (f - 1, f, f + 1, f + 2, f + 4) if x >= 1]
-        k_values = sorted(set(k_values))
+    for f in f_values:
+        if args.k_values is None:
+            k_values = [x for x in (f - 1, f, f + 1, f + 2, f + 4) if x >= 1]
+            k_values = sorted(set(k_values))
+        else:
+            k_values = sorted(set(args.k_values))
         for k in k_values:
             if k > NUM_CLIENTS:
                 continue
             fed_trials = []
             krum_trials = []
+            comparator_trials = {
+                arm: []
+                for arm in (
+                    ("coordinate_median", "trimmed_mean", "fltrust")
+                    if args.include_comparator_defenses
+                    else ()
+                )
+            }
             for seed in seeds:
-                for arm, target in (
+                trial_targets = [
                     ("fedavg", fed_trials),
                     ("multikrum", krum_trials),
-                ):
+                ] + list(comparator_trials.items())
+                for arm, target in trial_targets:
                     start = time.perf_counter()
                     trial = _run_trial(
                         arm=arm,
@@ -614,6 +791,7 @@ def main() -> None:
                         sample_size=args.samples,
                         rounds=args.rounds,
                         concentrated_class_id=args.concentrated_class_id,
+                        fixed_holder_mass=args.fixed_holder_mass,
                     )
                     trial["runtime_seconds"] = time.perf_counter() - start
                     target.append(trial)
@@ -641,6 +819,13 @@ def main() -> None:
                 },
                 "paired_concentrated_recall_difference": _mean_ci(diff_values),
                 "paired_concentrated_recall_differences": diff_values,
+                "additional_defenses": {
+                    arm: {
+                        "summary": _summarize_trials(trials),
+                        "per_seed": trials,
+                    }
+                    for arm, trials in comparator_trials.items()
+                },
             }
             report["sweep_f_k"].setdefault(str(f), {})[str(k)] = cell
             if abs(_mean_ci(diff_values)["mean"]) > 1e-12:
@@ -649,7 +834,9 @@ def main() -> None:
     # Controls are required at k=f+1 and at every cell whose paired difference
     # is nonzero. Placebo removes exactly f typical clients from FedAvg.
     if args.mode in ("all", "controls"):
-        control_cells = sorted(set(nonzero_cells + [(f, f + 1) for f in (1, 2, 3)]))
+        control_cells = sorted(
+            set(nonzero_cells + [(f, f + 1) for f in f_values])
+        )
         for f, k in control_cells:
             fed_trials = []
             placebo_trials = []
@@ -674,6 +861,7 @@ def main() -> None:
                         rounds=args.rounds,
                         placebo=placebo,
                         concentrated_class_id=args.concentrated_class_id,
+                        fixed_holder_mass=args.fixed_holder_mass,
                     )
                     trial["runtime_seconds"] = time.perf_counter() - start
                     target.append(trial)

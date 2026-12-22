@@ -1,6 +1,6 @@
 import numpy as np
 
-from paper.analysis import mean_ci, paired_stats, tost
+from paper.analysis import mean_ci, paired_stats, paired_t_pvalue, tost
 from fl_ids.defense.distance_filters import MultiKrum
 from fl_ids.utils.metrics import (
     compute_concentrated_class_recall,
@@ -96,3 +96,41 @@ def test_sign_flip_monte_carlo_p_value_uses_plus_one_correction():
     result = paired_stats([1.0] * 20, [0.0] * 20, bootstrap=1)
 
     assert result["paired_sign_flip_randomization_p"] > 0.0
+
+
+def test_paired_t_pvalue_handles_constant_differences_without_nan():
+    assert paired_t_pvalue([0.0] * 5, [0.0] * 5) == 1.0
+    assert paired_t_pvalue([1.0] * 5, [0.0] * 5) == 0.0
+
+
+def test_fixed_holder_mass_is_invariant_to_number_of_holders():
+    from scripts.run_review_experiments import _partition_concentrated
+
+    labels = np.repeat([0, 1, 2, 5, 7], [500, 100, 300, 80, 70])
+    features = np.arange(len(labels) * 2, dtype=np.float32).reshape(-1, 2)
+
+    baseline_fractions = []
+    fixed_partitions = []
+    for k in (1, 2, 3, 5):
+        baseline, baseline_holders, baseline_meta = _partition_concentrated(
+            features, labels, k, seed=7, concentrated_class_id=1
+        )
+        baseline_fractions.append(
+            sum(baseline_meta["client_sample_counts"][cid] for cid in baseline_holders)
+            / len(labels)
+        )
+        fixed, holders, metadata = _partition_concentrated(
+            features,
+            labels,
+            k,
+            seed=7,
+            concentrated_class_id=1,
+            fixed_holder_mass=True,
+        )
+        fixed_partitions.append(metadata)
+        assert metadata["holder_support"][1] == holders
+        assert sum(len(y) for _, y in fixed.values()) == len(labels)
+
+    assert len(set(baseline_fractions)) > 1
+    assert len({item["holder_sample_count"] for item in fixed_partitions}) == 1
+    assert len({item["holder_background_sample_count"] for item in fixed_partitions}) == 1

@@ -102,6 +102,20 @@ def paired_stats(x: Sequence[float], y: Sequence[float], bootstrap: int = 10000)
     }
 
 
+def paired_t_pvalue(x: Sequence[float], y: Sequence[float]) -> float:
+    x_values = np.asarray(x, dtype=np.float64)
+    y_values = np.asarray(y, dtype=np.float64)
+    if len(x_values) != len(y_values) or len(x_values) < 2:
+        raise ValueError("paired values must have equal length and at least two seeds")
+    if not np.all(np.isfinite(x_values)) or not np.all(np.isfinite(y_values)):
+        raise ValueError("paired values must be finite")
+    differences = x_values - y_values
+    if np.all(differences == differences[0]):
+        return 1.0 if differences[0] == 0.0 else 0.0
+    pvalue = float(stats.ttest_rel(x_values, y_values).pvalue)
+    return pvalue if np.isfinite(pvalue) else 1.0
+
+
 def holm(pvalues: Sequence[float]) -> List[float]:
     pvalues = list(map(float, pvalues))
     order = sorted(range(len(pvalues)), key=pvalues.__getitem__)
@@ -172,6 +186,26 @@ def _summarize_seed_rows(rows: Sequence[Dict]) -> Dict:
         if values:
             summary[field] = mean_ci(values)
     return summary
+
+
+def _summarize_energy(rows: Sequence[Dict]) -> Dict:
+    energy_rows = [
+        row["energy_estimation"]
+        for row in rows
+        if isinstance(row.get("energy_estimation"), dict)
+    ]
+    if not energy_rows:
+        return {}
+    return {
+        "estimated_total_system_energy_mj": mean_ci([
+            float(row["estimated_total_system_energy_mj"])
+            for row in energy_rows
+        ]),
+        "estimated_round_energy_efficiency_bits_per_j": mean_ci([
+            float(row["estimated_round_energy_efficiency_bits_per_j"])
+            for row in energy_rows
+        ]),
+    }
 
 
 def _sha256_file(path: str) -> str:
@@ -253,6 +287,9 @@ def main() -> None:
     family_names = []
     family_pvalues = []
     family_stats = {}
+    comparator_names = []
+    comparator_pvalues = []
+    comparator_stats = {}
     for f, kmap in review["sweep_f_k"].items():
         out["sweep_f_k"][f] = {}
         for k, cell in kmap.items():
@@ -266,11 +303,8 @@ def main() -> None:
             ]
             paired = paired_stats(krum, fed)
             diff = np.asarray(krum) - np.asarray(fed)
-            t_result = stats.ttest_rel(krum, fed)
             name = f"f={f},k={k}"
-            raw_p = float(t_result.pvalue)
-            if not np.isfinite(raw_p):
-                raw_p = 1.0
+            raw_p = paired_t_pvalue(krum, fed)
             family_names.append(name)
             family_pvalues.append(raw_p)
             family_stats[name] = paired
@@ -279,6 +313,8 @@ def main() -> None:
                 "multikrum_concentrated_recall": mean_ci(krum),
                 "paired": paired,
                 "paired_t_p": raw_p,
+                "fedavg_energy": _summarize_energy(cell["fedavg"]["per_seed"]),
+                "multikrum_energy": _summarize_energy(cell["multikrum"]["per_seed"]),
             }
             holder = [
                 float(row["holder_acceptance"])
@@ -294,6 +330,26 @@ def main() -> None:
             out["sweep_f_k"][f][k]["chance_acceptance_line"] = (
                 (NUM := 10 - ff) / 10
             )
+            additional = {}
+            for arm, payload in cell.get("additional_defenses", {}).items():
+                values = [
+                    float(row["concentrated_class_recall"])
+                    for row in payload["per_seed"]
+                ]
+                paired_comparison = paired_stats(values, fed)
+                raw_comparator_p = paired_t_pvalue(values, fed)
+                comparison_name = f"{arm},f={f},k={k}"
+                comparator_names.append(comparison_name)
+                comparator_pvalues.append(raw_comparator_p)
+                comparator_stats[comparison_name] = paired_comparison
+                comparator_stats[comparison_name]["raw_p"] = raw_comparator_p
+                additional[arm] = {
+                    "concentrated_recall": mean_ci(values),
+                    "paired_vs_fedavg": paired_comparison,
+                    "paired_t_p": raw_comparator_p,
+                    "energy": _summarize_energy(payload["per_seed"]),
+                }
+            out["sweep_f_k"][f][k]["additional_defenses"] = additional
 
     adjusted = holm(family_pvalues)
     for name, p, adj in zip(family_names, family_pvalues, adjusted):
@@ -303,6 +359,17 @@ def main() -> None:
         "name": "All Multi-Krum versus FedAvg concentrated-recall comparisons in the f/k sweep",
         "comparisons": family_names,
         "holm_adjusted": family_stats,
+    }
+    comparator_adjusted = holm(comparator_pvalues)
+    for name, adjusted_p in zip(comparator_names, comparator_adjusted):
+        comparator_stats[name]["holm_p"] = adjusted_p
+    out["comparator_defense_family"] = {
+        "name": (
+            "All optional comparator-defense versus FedAvg concentrated-recall "
+            "comparisons in the f/k sweep"
+        ),
+        "comparisons": comparator_names,
+        "holm_adjusted": comparator_stats,
     }
 
     for key, arms in review["controls"].items():

@@ -218,6 +218,9 @@ def test_6g_end_to_end_wiring_with_residual_and_cr_sac():
     assert any(k in rec["malicious_detection"] for k in ("recall", "tpr", "detection_recall"))
     assert "edge_6g_metrics" in rec
     assert rec["edge_6g_metrics"]["slice_type"] == "URLLC"
+    assert rec["edge_6g_metrics"]["round_compute_energy_mj"] == pytest.approx(
+        rec["edge_6g_metrics"]["round_flops_per_client"] * 5e-9
+    )
     assert "privacy_leakage" in rec
     assert "calibration" in rec
     assert "extended_metrics" in rec
