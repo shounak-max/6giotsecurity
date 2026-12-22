@@ -174,6 +174,30 @@ def compute_ids_metrics(
     return metrics
 
 
+def compute_concentrated_class_recall(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    concentrated_class_id: int,
+) -> float:
+    """Recall for exactly one concentrated rare class; denominator is test support."""
+    y_true_arr = np.asarray(y_true, dtype=np.int64).ravel()
+    y_pred_arr = np.asarray(y_pred, dtype=np.int64).ravel()
+    if len(y_true_arr) != len(y_pred_arr):
+        raise ValueError(
+            f"y_true and y_pred length mismatch: {len(y_true_arr)} vs {len(y_pred_arr)}"
+        )
+    denominator = int(np.sum(y_true_arr == int(concentrated_class_id)))
+    if denominator == 0:
+        return 0.0
+    numerator = int(
+        np.sum(
+            (y_true_arr == int(concentrated_class_id))
+            & (y_pred_arr == int(concentrated_class_id))
+        )
+    )
+    return float(numerator / denominator)
+
+
 def compute_backdoor_asr(
     y_pred_triggered: np.ndarray,
     target_class: int = 0,

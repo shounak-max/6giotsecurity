@@ -476,6 +476,11 @@ class FederatedSimulator:
             accepted_client_ids=accepted_clients,
             atypical_client_ids=self.atypical_client_ids,
         )
+        accepted_atypical_ids = sorted(
+            set(int(cid) for cid in accepted_clients).intersection(
+                set(int(cid) for cid in self.atypical_client_ids)
+            )
+        )
         detection_metrics = self._compute_detection_telemetry(agg_meta, all_client_ids)
 
         round_duration = time.time() - round_start
@@ -498,7 +503,12 @@ class FederatedSimulator:
             "fpr": float(test_metrics.get("fpr", 0.0)),
             "backdoor_asr": float(test_metrics.get("backdoor_asr", 0.0)),
             "atypical_acceptance_rate": float(atypical_acc_rate),
+            "accepted_atypical_count": len(accepted_atypical_ids),
+            "accepted_atypical_client_ids": accepted_atypical_ids,
             "rare_class_mean_recall": float(test_metrics.get("rare_class_mean_recall", 0.0)),
+            "concentrated_class_recall": float(
+                test_metrics.get("recall_class_1", 0.0)
+            ),
             "num_accepted": len(accepted_clients),
             "num_rejected": len(agg_meta.get("rejected_clients", [])),
             "num_clients_scheduled": len(self.clients),

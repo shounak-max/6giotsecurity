@@ -28,8 +28,17 @@ class MultiKrum(BaseAggregator):
 
     def __init__(self, num_malicious: int = 2, num_to_aggregate: Optional[int] = None):
         super().__init__(name="MultiKrum")
-        self.num_malicious = num_malicious
-        self.num_to_aggregate = num_to_aggregate
+        if not isinstance(num_malicious, (int, np.integer)) or int(num_malicious) < 0:
+            raise ValueError("num_malicious must be a non-negative integer")
+        self.num_malicious = int(num_malicious)
+        if num_to_aggregate is not None:
+            if not isinstance(num_to_aggregate, (int, np.integer)):
+                raise ValueError("num_to_aggregate must be an integer")
+            if int(num_to_aggregate) < 1:
+                raise ValueError("num_to_aggregate must be positive")
+        self.num_to_aggregate = (
+            int(num_to_aggregate) if num_to_aggregate is not None else None
+        )
 
     def aggregate(
         self,
@@ -43,10 +52,12 @@ class MultiKrum(BaseAggregator):
         n = len(client_ids)
         f = self.num_malicious
 
-        if n <= 2 * f + 2:
-            f = max(0, (n - 3) // 2)
+        if n < 2 * f + 3:
+            raise ValueError(
+                f"Multi-Krum requires n >= 2f+3; got n={n}, f={f}"
+            )
 
-        m = self.num_to_aggregate if self.num_to_aggregate is not None else max(1, n - f)
+        m = self.num_to_aggregate if self.num_to_aggregate is not None else n - f
         m = min(m, n)
 
         # Flatten updates
