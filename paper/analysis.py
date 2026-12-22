@@ -1,28 +1,65 @@
 """Recompute reviewer evidence statistics from saved JSON; no training runs."""
 
 import argparse
+import hashlib
 import glob
 import json
 import os
-from typing import Dict, Iterable, List, Sequence, Tuple
+import platform
+import subprocess
+import sys
+from typing import Dict, List, Sequence
 
 import numpy as np
+import scipy
 from scipy import stats
 
 
-def mean_ci(values: Sequence[float]) -> Dict:
+def mean_ci(
+    values: Sequence[float],
+    confidence: float = 0.95,
+    bootstrap: int = 10000,
+) -> Dict:
     a = np.asarray(values, dtype=np.float64)
     n = len(a)
+    if n == 0 or not np.all(np.isfinite(a)):
+        raise ValueError("values must contain at least one finite observation")
+    if not 0.0 < confidence < 1.0:
+        raise ValueError("confidence must be between 0 and 1")
+    if bootstrap < 1:
+        raise ValueError("bootstrap must be positive")
     mean = float(np.mean(a))
     if n < 2:
-        return {"mean": mean, "ci_low": mean, "ci_high": mean, "sd": 0.0}
+        return {
+            "mean": mean,
+            "ci_low": mean,
+            "ci_high": mean,
+            "bootstrap_ci_low": mean,
+            "bootstrap_ci_high": mean,
+            "sd": 0.0,
+            "confidence": confidence,
+            "t_interval_method": "Student t",
+            "bootstrap_interval_method": "percentile bootstrap over seed-level values",
+            "bootstrap_resamples": bootstrap,
+        }
     se = float(np.std(a, ddof=1) / np.sqrt(n))
-    tcrit = float(stats.t.ppf(0.975, n - 1))
+    tcrit = float(stats.t.ppf((1.0 + confidence) / 2.0, n - 1))
+    rng = np.random.default_rng(20261223)
+    resamples = rng.choice(a, size=(bootstrap, n), replace=True).mean(axis=1)
+    boot_low, boot_high = np.quantile(
+        resamples, [(1.0 - confidence) / 2.0, (1.0 + confidence) / 2.0]
+    )
     return {
         "mean": mean,
         "ci_low": float(mean - tcrit * se),
         "ci_high": float(mean + tcrit * se),
+        "bootstrap_ci_low": float(boot_low),
+        "bootstrap_ci_high": float(boot_high),
         "sd": float(np.std(a, ddof=1)),
+        "confidence": confidence,
+        "t_interval_method": "Student t",
+        "bootstrap_interval_method": "percentile bootstrap over seed-level values",
+        "bootstrap_resamples": bootstrap,
     }
 
 
@@ -31,6 +68,10 @@ def paired_stats(x: Sequence[float], y: Sequence[float], bootstrap: int = 10000)
     y = np.asarray(y, dtype=np.float64)
     if len(x) != len(y) or len(x) < 2:
         raise ValueError("paired values must have equal length and at least two seeds")
+    if bootstrap < 1:
+        raise ValueError("bootstrap must be positive")
+    if not np.all(np.isfinite(x)) or not np.all(np.isfinite(y)):
+        raise ValueError("paired values must be finite")
     diff = x - y
     n = len(diff)
     mean = float(np.mean(diff))
@@ -38,27 +79,25 @@ def paired_stats(x: Sequence[float], y: Sequence[float], bootstrap: int = 10000)
     se = 0.0 if not np.isfinite(se) else se
     tcrit = float(stats.t.ppf(0.975, n - 1))
     rng = np.random.default_rng(20261221)
-    resamples = np.asarray([
-        np.mean(rng.choice(diff, size=n, replace=True))
-        for _ in range(bootstrap)
-    ])
+    resamples = rng.choice(diff, size=(bootstrap, n), replace=True).mean(axis=1)
     boot_low, boot_high = np.quantile(resamples, [0.025, 0.975])
     sign_rng = np.random.default_rng(20261222)
-    sign_samples = np.asarray([
-        np.mean(diff * sign_rng.choice(np.asarray([-1.0, 1.0]), size=n))
-        for _ in range(bootstrap)
-    ])
-    randomization_p = float(
-        np.mean(np.abs(sign_samples) >= abs(mean))
-    )
+    signs = sign_rng.choice(np.asarray([-1.0, 1.0]), size=(bootstrap, n))
+    sign_samples = np.mean(diff * signs, axis=1)
+    extreme_count = int(np.count_nonzero(np.abs(sign_samples) >= abs(mean)))
+    randomization_p = float((extreme_count + 1) / (bootstrap + 1))
     return {
         "mean_difference": mean,
-        "zero_variance_ceiling": bool(np.all(diff == diff[0])),
+        "constant_paired_difference": bool(np.all(diff == diff[0])),
         "paired_t_ci_low": float(mean - tcrit * se),
         "paired_t_ci_high": float(mean + tcrit * se),
         "paired_bootstrap_ci_low": float(boot_low),
         "paired_bootstrap_ci_high": float(boot_high),
+        "paired_bootstrap_interval_method": (
+            "percentile bootstrap over paired seed-level differences"
+        ),
         "paired_sign_flip_randomization_p": randomization_p,
+        "randomization_resamples": bootstrap,
         "n": n,
     }
 
@@ -76,27 +115,101 @@ def holm(pvalues: Sequence[float]) -> List[float]:
 
 
 def tost(x: Sequence[float], y: Sequence[float], margin: float = 0.05) -> Dict:
-    diff = np.asarray(x, dtype=np.float64) - np.asarray(y, dtype=np.float64)
+    x_values = np.asarray(x, dtype=np.float64)
+    y_values = np.asarray(y, dtype=np.float64)
+    if len(x_values) != len(y_values) or len(x_values) < 2:
+        raise ValueError("paired values must have equal length and at least two seeds")
+    if not np.all(np.isfinite(x_values)) or not np.all(np.isfinite(y_values)):
+        raise ValueError("paired values must be finite")
+    if not np.isfinite(margin) or margin <= 0:
+        raise ValueError("margin must be finite and positive")
+    diff = x_values - y_values
     n = len(diff)
     mean = float(np.mean(diff))
     se = float(np.std(diff, ddof=1) / np.sqrt(n))
     df = n - 1
-    t_upper = (mean - margin) / se if se > 0 else (0.0 if abs(mean) <= margin else np.inf)
-    t_lower = (mean + margin) / se if se > 0 else (0.0 if abs(mean) <= margin else -np.inf)
-    p_upper = float(stats.t.sf(t_upper, df))
-    p_lower = float(stats.t.cdf(t_lower, df))
-    p_tost = max(p_upper, p_lower)
-    if not np.isfinite(p_tost):
-        p_tost = 1.0
-    ci = mean_ci(diff.tolist())
+    if np.all(diff == diff[0]):
+        p_tost = 0.0 if abs(mean) < margin else 1.0
+    else:
+        t_upper = (mean - margin) / se
+        t_lower = (mean + margin) / se
+        p_upper = float(stats.t.sf(t_upper, df))
+        p_lower = float(stats.t.cdf(t_lower, df))
+        p_tost = max(p_upper, p_lower)
+        if not np.isfinite(p_tost):
+            p_tost = 1.0
+    ci_90 = mean_ci(diff.tolist(), confidence=0.90)
+    ci_95 = mean_ci(diff.tolist(), confidence=0.95)
     return {
         "margin": margin,
         "rule": "margin=0.05 recall, stated a priori",
         "mean_difference": mean,
-        "paired_t_ci_low": ci["ci_low"],
-        "paired_t_ci_high": ci["ci_high"],
+        "paired_t_90_ci_low": ci_90["ci_low"],
+        "paired_t_90_ci_high": ci_90["ci_high"],
+        "paired_t_95_ci_low": ci_95["ci_low"],
+        "paired_t_95_ci_high": ci_95["ci_high"],
         "tost_p": p_tost,
         "equivalent": bool(p_tost < 0.05),
+    }
+
+
+def _summarize_seed_rows(rows: Sequence[Dict]) -> Dict:
+    metric_fields = (
+        "concentrated_class_recall",
+        "three_class_mean_recall",
+        "macro_f1",
+        "holder_acceptance",
+        "accuracy",
+        "asr",
+    )
+    summary = {}
+    for field in metric_fields:
+        values = [
+            float(row[field])
+            for row in rows
+            if field in row and row[field] is not None
+        ]
+        if values:
+            summary[field] = mean_ci(values)
+    return summary
+
+
+def _sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _analysis_provenance(input_path: str) -> Dict:
+    script_path = os.path.abspath(__file__)
+    repository_root = os.path.dirname(os.path.dirname(script_path))
+    git_result = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repository_root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    status_result = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=repository_root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return {
+        "git_commit": git_result.stdout.strip(),
+        "git_worktree_dirty": bool(status_result.stdout.strip()),
+        "python_version": sys.version.split()[0],
+        "numpy_version": np.__version__,
+        "scipy_version": scipy.__version__,
+        "platform": platform.platform(),
+        "input_file": os.path.abspath(input_path),
+        "input_sha256": _sha256_file(input_path),
+        "analysis_script": script_path,
+        "analysis_script_sha256": _sha256_file(script_path),
     }
 
 
@@ -126,6 +239,9 @@ def main() -> None:
     out: Dict = {
         "source_file": input_path,
         "source_provenance": review.get("provenance", {}),
+        "analysis_provenance": _analysis_provenance(input_path),
+        "seeds": review.get("seeds", []),
+        "seed_count": len(review.get("seeds", [])),
         "families": {},
         "sweep_f_k": {},
         "controls": {},
@@ -200,6 +316,7 @@ def main() -> None:
                 out["controls"][key][arm_name] = {
                     "per_seed": x,
                     "summary": mean_ci(x),
+                    "paired_vs_fedavg_full": paired_stats(x, y),
                     "tost_vs_fedavg_full": tost(x, y, 0.05),
                 }
             elif arm_name == "forced_inclusion_all_holders":
@@ -216,17 +333,45 @@ def main() -> None:
             else:
                 per_seed = payload["per_seed"]
                 out["controls"][key][arm_name] = {
-                    "summary": payload["summary"],
+                    "summary": _summarize_seed_rows(per_seed),
                     "per_seed_concentrated_recall": [
                         float(r["concentrated_class_recall"])
                         for r in per_seed
                     ],
                 }
 
+        paired_contrasts = {}
+        comparison_pairs = (
+            ("multikrum_natural_minus_fedavg_full", "multikrum_natural", "fedavg_full"),
+            (
+                "multikrum_natural_minus_random_typical_placebo",
+                "multikrum_natural",
+                "fedavg_placebo_drop_exact_f_typical",
+            ),
+            (
+                "multikrum_natural_minus_holder_dropped_fedavg",
+                "multikrum_natural",
+                "fedavg_holder_dropped_min_k_f",
+            ),
+        )
+        for contrast_name, left_arm, right_arm in comparison_pairs:
+            if left_arm in arms and right_arm in arms:
+                paired_contrasts[contrast_name] = paired_stats(
+                    [
+                        float(row["concentrated_class_recall"])
+                        for row in arms[left_arm]["per_seed"]
+                    ],
+                    [
+                        float(row["concentrated_class_recall"])
+                        for row in arms[right_arm]["per_seed"]
+                    ],
+                )
+        out["controls"][key]["paired_contrasts"] = paired_contrasts
+
     for variant, payload in review["single_factor_layout"].items():
         per_seed = payload["per_seed"]
         out["single_factor_layout"][variant] = {
-            "summary": payload["summary"],
+            "summary": _summarize_seed_rows(per_seed),
             "per_seed": [
                 {
                     "seed": int(row["seed"]),
@@ -252,7 +397,9 @@ def main() -> None:
     for k, arms in review["longer_training"].items():
         out["longer_training"][k] = {}
         for arm, payload in arms.items():
-            out["longer_training"][k][arm] = payload["summary"]
+            out["longer_training"][k][arm] = _summarize_seed_rows(
+                payload["per_seed"]
+            )
         if "fedavg" in arms and "multikrum" in arms:
             fed = arms["fedavg"]["per_seed"]
             krum = arms["multikrum"]["per_seed"]
@@ -263,7 +410,7 @@ def main() -> None:
 
     for arm, payload in review["poisoning"].items():
         out["poisoning"][arm] = {
-            "summary": payload["summary"],
+            "summary": _summarize_seed_rows(payload["per_seed"]),
             "per_seed": [
                 {
                     "seed": int(row["seed"]),

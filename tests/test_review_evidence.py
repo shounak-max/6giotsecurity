@@ -1,5 +1,6 @@
 import numpy as np
 
+from paper.analysis import mean_ci, paired_stats, tost
 from fl_ids.defense.distance_filters import MultiKrum
 from fl_ids.utils.metrics import (
     compute_concentrated_class_recall,
@@ -69,3 +70,29 @@ def test_forced_inclusion_candidate_count_is_fixed():
     _, metadata = aggregator.aggregate(updates, global_weights)
     assert len(metadata["accepted_clients"]) == 8
     assert set([0, 1, 2]).issubset(set(metadata["accepted_clients"]))
+
+
+def test_tost_handles_zero_variance_differences():
+    equivalent = tost([0.0] * 20, [0.0] * 20)
+    not_equivalent = tost([0.2] * 20, [0.0] * 20)
+
+    assert equivalent["tost_p"] == 0.0
+    assert equivalent["equivalent"] is True
+    assert not_equivalent["tost_p"] == 1.0
+    assert not_equivalent["equivalent"] is False
+    assert "paired_t_90_ci_low" in equivalent
+    assert "paired_t_90_ci_high" in equivalent
+
+
+def test_mean_ci_reports_t_and_bounded_bootstrap_intervals():
+    summary = mean_ci([0.0, 0.1, 0.1], bootstrap=500)
+
+    assert summary["ci_low"] < 0.0
+    assert summary["bootstrap_ci_low"] >= 0.0
+    assert summary["bootstrap_ci_high"] <= 1.0
+
+
+def test_sign_flip_monte_carlo_p_value_uses_plus_one_correction():
+    result = paired_stats([1.0] * 20, [0.0] * 20, bootstrap=1)
+
+    assert result["paired_sign_flip_randomization_p"] > 0.0

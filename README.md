@@ -5,11 +5,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Tests: Passing](https://img.shields.io/badge/pytest-22%20passed-brightgreen.svg)](tests/)
 
-A Byzantine-resilient Federated Intrusion Detection System designed for high-throughput 6G edge gateways. This repository implements the **Class-Aware Trust Defense (`ClassAwareTrustDefense`)**, which combines **Verified Clean Root Subspace Projection ($Q$-Projection)** with class-conditional trust alignment.
+A federated intrusion-detection research repository for 6G edge-network experiments. Earlier work proposed a **Class-Aware Trust Defense (`ClassAwareTrustDefense`)** combining **Verified Clean Root Subspace Projection ($Q$-Projection)** with class-conditional trust alignment; that implementation is not present in the current checkout.
 
-On multiclass 6G NetFlow traffic, the mechanism suppresses additive backdoor attacks to near-zero ($\text{ASR} \le 0.004$), providing robust protection without requiring prior knowledge of the attacker fraction $f$. This README documents the empirical performance, the exact results across 20 independent random seeds, and the inherent trade-offs between trigger neutralization and benign utility.
+Historical result files report near-zero additive-backdoor ASR ($\text{ASR} \le 0.004$) on multiclass 6G NetFlow traffic. Those results are not reproducible from the current source tree and should not be interpreted as a verified current-checkout defense result.
 
-**Reproducibility note:** The historical benchmark claims and tables below were not regenerated or independently verified as part of the adaptive-consensus study. Do not treat them as results from the new experiment; use the generated study artifacts for its metrics.
+**Current-checkout status (2026-12-22):** The `ClassAwareTrustDefense` implementation and its three-dataset, 20-seed benchmark runner are absent from this checkout; they were removed in commit `0e17a71`. The historical result JSON still exists, but these tables cannot be reproduced from the current source tree. The current review experiment instead studies Multi-Krum's effect on rare-class client participation; it does not evaluate the proposed Q-Projection defense or establish robustness under active poisoning. Treat the results below as historical until the implementation and runner are restored and the benchmark is independently regenerated.
 
 ---
 
