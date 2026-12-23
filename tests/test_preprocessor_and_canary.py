@@ -67,6 +67,23 @@ def test_disjoint_root_set_extraction():
     assert len(root_bytes.intersection(client_bytes)) == 0
 
 
+def test_disjoint_root_set_respects_small_budget_when_classes_outnumber_it():
+    X = np.arange(30, dtype=np.float32).reshape(15, 2)
+    y = np.repeat(np.arange(5), 3)
+
+    X_clients, y_clients, X_root, y_root = (
+        LeakageFreePreprocessor.extract_disjoint_root_set(
+            X, y, root_size=3, random_state=7
+        )
+    )
+
+    assert len(X_root) == 3
+    assert len(X_clients) == 12
+    assert len(y_root) == 3
+    assert len(np.unique(y_root)) == 3
+    assert len({tuple(row) for row in X_root}.intersection({tuple(row) for row in X_clients})) == 0
+
+
 def test_naive_bayes_canary_detects_leakage():
     canary = NaiveBayesCanary(leakage_threshold_balanced_acc=0.95)
 

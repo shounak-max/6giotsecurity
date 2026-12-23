@@ -44,9 +44,11 @@ class DDoSPoisoningAttack(BaseAttack):
         malicious_fraction: float = 0.2,
     ) -> None:
         super().__init__(name="DDoSPoisoning", malicious_fraction=malicious_fraction)
-        if not 0.0 <= float(poison_rate) <= 1.0:
+        if not np.isfinite(float(trigger_magnitude)):
+            raise ValueError("trigger_magnitude must be finite")
+        if not np.isfinite(float(poison_rate)) or not 0.0 <= float(poison_rate) <= 1.0:
             raise ValueError(f"poison_rate must be in [0, 1], got {poison_rate}")
-        if float(boost_factor) < 0.0:
+        if not np.isfinite(float(boost_factor)) or float(boost_factor) < 0.0:
             raise ValueError(f"boost_factor must be non-negative, got {boost_factor}")
 
         self.trigger_features: List[int] = (
@@ -92,6 +94,8 @@ class DDoSPoisoningAttack(BaseAttack):
         X_arr = np.asarray(X)
         if X_arr.ndim != 2:
             raise ValueError(f"Expected 2D array (N, D), got shape {X_arr.shape}")
+        if not np.issubdtype(X_arr.dtype, np.number) or not np.all(np.isfinite(X_arr)):
+            raise ValueError("X must contain only finite numeric feature values")
         X_trig = (
             X_arr.copy()
             if np.issubdtype(X_arr.dtype, np.floating)
@@ -117,11 +121,17 @@ class DDoSPoisoningAttack(BaseAttack):
         """
         X_p = np.asarray(X).copy()
         y_p = np.asarray(y).copy()
+        if X_p.ndim != 2:
+            raise ValueError(f"Expected 2D array (N, D), got shape {X_p.shape}")
+        if y_p.ndim != 1:
+            raise ValueError(f"Expected 1D label array (N,), got shape {y_p.shape}")
+        if len(y_p) != len(X_p):
+            raise ValueError("X and y must contain the same number of samples")
+        if not np.issubdtype(X_p.dtype, np.number) or not np.all(np.isfinite(X_p)):
+            raise ValueError("X must contain only finite numeric feature values")
         n_samples = len(X_p)
         if n_samples == 0:
             return X_p, y_p
-        if X_p.ndim != 2:
-            raise ValueError(f"Expected 2D array (N, D), got shape {X_p.shape}")
 
         n_poison = int(n_samples * self.poison_rate)
         if n_poison == 0:

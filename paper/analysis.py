@@ -311,6 +311,30 @@ def main() -> None:
             out["sweep_f_k"][f][k] = {
                 "fedavg_concentrated_recall": mean_ci(fed),
                 "multikrum_concentrated_recall": mean_ci(krum),
+                "fedavg_three_class_mean_recall": mean_ci([
+                    float(row["three_class_mean_recall"])
+                    for row in cell["fedavg"]["per_seed"]
+                ]),
+                "multikrum_three_class_mean_recall": mean_ci([
+                    float(row["three_class_mean_recall"])
+                    for row in cell["multikrum"]["per_seed"]
+                ]),
+                "fedavg_macro_f1": mean_ci([
+                    float(row["macro_f1"])
+                    for row in cell["fedavg"]["per_seed"]
+                ]),
+                "multikrum_macro_f1": mean_ci([
+                    float(row["macro_f1"])
+                    for row in cell["multikrum"]["per_seed"]
+                ]),
+                "fedavg_accuracy": mean_ci([
+                    float(row["accuracy"])
+                    for row in cell["fedavg"]["per_seed"]
+                ]),
+                "multikrum_accuracy": mean_ci([
+                    float(row["accuracy"])
+                    for row in cell["multikrum"]["per_seed"]
+                ]),
                 "paired": paired,
                 "paired_t_p": raw_p,
                 "fedavg_energy": _summarize_energy(cell["fedavg"]["per_seed"]),
@@ -324,7 +348,7 @@ def main() -> None:
             out["sweep_f_k"][f][k]["holder_acceptance_per_seed"] = holder
             kk = int(k)
             ff = int(f)
-            out["sweep_f_k"][f][k]["worst_case_acceptance_line"] = (
+            out["sweep_f_k"][f][k]["worst_case_minimum_acceptance"] = (
                 max(0.0, (kk - ff) / kk)
             )
             out["sweep_f_k"][f][k]["chance_acceptance_line"] = (

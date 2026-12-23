@@ -3,17 +3,41 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests: Passing](https://img.shields.io/badge/pytest-22%20passed-brightgreen.svg)](tests/)
 
 A federated intrusion-detection research repository for 6G edge-network experiments. Earlier work proposed a **Class-Aware Trust Defense (`ClassAwareTrustDefense`)** combining **Verified Clean Root Subspace Projection ($Q$-Projection)** with class-conditional trust alignment; that implementation is not present in the current checkout.
 
 Historical result files report near-zero additive-backdoor ASR ($\text{ASR} \le 0.004$) on multiclass 6G NetFlow traffic. Those results are not reproducible from the current source tree and should not be interpreted as a verified current-checkout defense result.
 
-**Current-checkout status (2026-12-22):** The `ClassAwareTrustDefense` implementation and its three-dataset, 20-seed benchmark runner are absent from this checkout; they were removed in commit `0e17a71`. The historical result JSON still exists, but these tables cannot be reproduced from the current source tree. The current review experiment instead studies Multi-Krum's effect on rare-class client participation; it does not evaluate the proposed Q-Projection defense or establish robustness under active poisoning. Treat the results below as historical until the implementation and runner are restored and the benchmark is independently regenerated.
+**Current-checkout status (2026-12-23):** The `ClassAwareTrustDefense` implementation and its three-dataset, 20-seed benchmark runner are absent from this checkout; they were removed in commit `0e17a71`. The historical result JSON still exists, but those tables cannot be regenerated from the current source tree. The reviewer experiment studies Multi-Krum's effect on rare-class client participation and includes a limited simulated trigger-poisoning comparison; it does not evaluate the proposed Q-Projection defense or establish broad robustness under active poisoning. The saved full run is [results/review_experiments_all.json](results/review_experiments_all.json), generated from code commit `5305fda`; reproduce it only after confirming the dataset hash and runner revision in its provenance. Its longer-training results do not reproduce the main short-run FedAvg/Multi-Krum recall gap. See [scripts/README.md](scripts/README.md) for dataset setup and cross-platform commands. Treat the historical tables below as archival results.
+
+### Confirmed current evidence
+
+- At `f=2, k=2` over 20 seeds and 2,500 flows per run, natural Multi-Krum
+  recall for the concentrated rare class was `0.0000`, compared with `0.8634`
+  for FedAvg.
+- Forcing every holder into the Multi-Krum selection raised recall to
+  `0.9744`; holding out the rare-class clients from FedAvg returned recall to
+  `0.0000`. This supports the exclusion mechanism for that short IID setup.
+- The effect weakened or disappeared in longer training: at 10,000 flows and
+  30 rounds, FedAvg and Multi-Krum both had zero recall at `k=1` and `k=2`,
+  while both reached `0.9905` at `k=5`.
+- The Dirichlet layout did not show a significant paired change. Concentrating
+  three rare classes instead of one reduced mean concentrated recall to
+  `0.0333`.
+- In the limited five-round poisoning run, mean ASR was `0.3533` for
+  Multi-Krum versus `0.9066` for FedAvg, but this run uses simulated trigger
+  backdoors and should not be presented as a general defense result.
+
+These numbers come from [results/review_experiments_all.json](results/review_experiments_all.json).
+The committed analysis artifact is
+[paper/analysis.py](paper/analysis.py); no manuscript conclusion should omit
+the longer-training and layout limitations above.
+The metric-by-metric reviewer scorecard and prioritized evidence gaps are in
+[paper/EVIDENCE_SUMMARY.md](paper/EVIDENCE_SUMMARY.md).
 
 ---
 
-## 🚀 Architectural Principles & Mechanism
+## Archived Proposed Defense (Not in Current Checkout)
 
 1. **Verified Clean Root Subspace Projection ($Q$-Projection)**:
    - A clean server root set $D_r$ ($n=150$) is used to compute the unconditioned root gradient $g_0$ and class-conditional anchor gradients $\{g_c\}$.
@@ -34,7 +58,7 @@ Historical result files report near-zero additive-backdoor ASR ($\text{ASR} \le 
 
 ---
 
-## 📊 Benchmark Overview
+## Archived Proposed-Defense Benchmark
 
 The benchmark evaluates the defense across **3 Datasets**, **20 Fresh Random Seeds** (`3001`–`3020`), **6 State-of-the-Art Baselines**, and **4 Component Ablations**:
 
@@ -54,7 +78,7 @@ The benchmark evaluates the defense across **3 Datasets**, **20 Fresh Random See
 
 ---
 
-## 📈 Empirical Results (20 Seeds $\times$ 3 Datasets)
+## Historical Results (20 Seeds $\times$ 3 Datasets; Not Reproduced Here)
 
 All values report empirical **mean $\pm$ sample standard deviation** across 20 independent seeds (`3001`–`3020`). Statistical tests are two-sided seed-level paired comparisons against the Proposed defense.
 
@@ -108,7 +132,7 @@ All values report empirical **mean $\pm$ sample standard deviation** across 20 i
 
 ---
 
-## 🔍 Critical Discussion & Empirical Insights
+## Historical Claims and Discussion (Archived Results)
 
 ### 1. Multiclass Trigger Neutralization vs. Binary Limitations
 - **Multiclass**: On `NF-ToN-IoT-Multiclass` and `Synthetic-NetFlow`, $Q$-projection suppresses ASR to $\mathbf{\le 0.004}$, outperforming `FedAvg` ($0.681$), `FoolsGold` ($0.835$), `TrimmedMean` ($0.578$), and `FLTrust` ($0.342$).
@@ -162,7 +186,7 @@ fl-ids/
 │   └── models/                # Deep learning models
 │       └── mlp.py             # High-throughput Edge IDS MLP
 ├── scripts/
-│   ├── run_defense_benchmark_3datasets_20seeds.py  # 20-seed 3-dataset benchmark
+│   ├── run_review_experiments.py                   # Current reviewer evidence matrix
 │   ├── run_causal_attribution.py                   # Causal attribution interventions
 │   └── test_feature_saliency.py                    # Attribution detector test
 ├── results/                   # Benchmark output JSONs
@@ -195,6 +219,10 @@ fl-ids/
    pip install -r requirements.txt
    ```
 
+For the current reviewer-focused study, including the NF-ToN-IoT-V2 data
+prerequisite and cross-platform run commands, see
+[`scripts/README.md`](scripts/README.md).
+
 ---
 
 ## 🧪 Running Tests & Benchmarks
@@ -203,13 +231,12 @@ fl-ids/
 ```bash
 pytest tests/ -v
 ```
-*(All 22 unit and integration tests pass)*
+### 2. Run the Current Reviewer Evidence Matrix
 
-### 2. Run the 20-Seed, 3-Dataset Benchmark
-```bash
-python scripts/run_defense_benchmark_3datasets_20seeds.py
-```
-Outputs are dynamically computed across 20 fresh seeds (`3001`–`3020`) and written to `results/proposed_defense_benchmark_3datasets_20seeds.json`.
+The historical three-dataset proposed-defense runner is not present in this
+checkout. To run the current Multi-Krum reviewer experiment, including its
+controls, longer-training, and poisoning groups, follow the
+[reproduction instructions](scripts/README.md).
 
 ---
 

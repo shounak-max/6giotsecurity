@@ -14,6 +14,8 @@ Loads the real NF-ToN-IoT-V2 NetFlow v2 benchmark dataset with:
 """
 
 import csv
+import hashlib
+import json
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -45,6 +47,11 @@ KNOWN_CLASS_PROPORTIONS = {
     "ransomware": 0.0003,
 }
 
+SAMPLE_CACHE_VERSION = 2
+
+_SOURCE_SHA256_CACHE_PID = os.getpid()
+_SOURCE_SHA256_CACHE: Dict[str, Tuple[int, int, str]] = {}
+
 
 def get_default_parquet_path() -> str:
     """Finds the first existing NF-ToN-IoT-V2.parquet path."""
@@ -52,6 +59,51 @@ def get_default_parquet_path() -> str:
         if os.path.exists(p):
             return p
     return DEFAULT_DATASET_PATHS[0]
+
+
+def _compute_sha256_file(file_path: str, chunk_size: int) -> str:
+    digest = hashlib.sha256()
+    with open(file_path, "rb") as source_file:
+        for chunk in iter(lambda: source_file.read(chunk_size), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _sha256_file(file_path: str, chunk_size: int = 1024 * 1024) -> str:
+    """Return a stat-cached content hash, scoped to this process."""
+    global _SOURCE_SHA256_CACHE_PID
+
+    process_id = os.getpid()
+    if process_id != _SOURCE_SHA256_CACHE_PID:
+        # A forked child inherits memory but must not inherit a parent's hash memo.
+        _SOURCE_SHA256_CACHE.clear()
+        _SOURCE_SHA256_CACHE_PID = process_id
+
+    resolved_path = str(Path(file_path).resolve())
+    cache_stat = os.stat(resolved_path)
+    signature = (cache_stat.st_size, cache_stat.st_mtime_ns)
+    cached = _SOURCE_SHA256_CACHE.get(resolved_path)
+    if cached is not None and cached[:2] == signature:
+        return cached[2]
+
+    # Avoid caching a digest if the file changed while it was being read.
+    while True:
+        digest = _compute_sha256_file(resolved_path, chunk_size)
+        final_stat = os.stat(resolved_path)
+        final_signature = (final_stat.st_size, final_stat.st_mtime_ns)
+        if final_signature == signature:
+            _SOURCE_SHA256_CACHE[resolved_path] = (*signature, digest)
+            return digest
+        signature = final_signature
+
+
+def _get_sample_cache_dir() -> str:
+    """Return the repository's existing cache directory for sampled datasets."""
+    return os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "nftoniotv2",
+        "cache",
+    )
 
 
 def _inspect_schema_csv(schema_path: Path) -> Dict[str, Any]:
@@ -290,13 +342,25 @@ def load_nf_ton_iot_v2(
     if not os.path.exists(parquet_path):
         raise FileNotFoundError(f"NF-ToN-IoT-V2 parquet file not found at: {parquet_path}")
 
-    # Disk cache check to avoid repeatedly streaming 13M rows
-    cache_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "nftoniotv2", "cache")
+    # Hash the source bytes before cache lookup. File metadata alone could allow a
+    # replaced dataset to reuse samples generated from different content.
+    source_sha256 = _sha256_file(parquet_path)
+    cache_dir = _get_sample_cache_dir()
     os.makedirs(cache_dir, exist_ok=True)
+    cache_config = {
+        "version": SAMPLE_CACHE_VERSION,
+        "n_samples": n_samples,
+        "min_rare_samples": min_rare_samples,
+        "random_state": random_state,
+        "binary": binary,
+        "drop_identity_features": drop_identity_features,
+        "rare_threshold_ratio": rare_threshold_ratio,
+    }
+    config_json = json.dumps(cache_config, sort_keys=True, separators=(",", ":"))
+    config_sha256 = hashlib.sha256(config_json.encode("utf-8")).hexdigest()
     cache_file = os.path.join(
         cache_dir,
-        f"sample_{n_samples}_{min_rare_samples}_{random_state}_"
-        f"{'bin' if binary else 'multi'}_reservoir_v1.parquet",
+        f"sample_{source_sha256}_{config_sha256}.parquet",
     )
     if os.path.exists(cache_file):
         cached_df = pd.read_parquet(cache_file)

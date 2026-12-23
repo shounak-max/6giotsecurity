@@ -1,4 +1,5 @@
 import inspect
+import warnings
 
 import numpy as np
 import pytest
@@ -82,6 +83,102 @@ def test_empty_and_malformed_updates_are_safe_and_explicit():
     assert invalid_meta["accepted_clients"] == []
     assert invalid_meta["rejected_clients"] == [4]
     assert np.array_equal(invalid_only["body.weight"], global_weights["body.weight"])
+
+
+def test_accepted_updates_are_weighted_by_client_sample_counts():
+    global_weights = {"body.weight": np.zeros(1, dtype=np.float32)}
+    updates = {
+        0: {"body.weight": np.asarray([1.0], dtype=np.float32)},
+        1: {"body.weight": np.asarray([3.0], dtype=np.float32)},
+    }
+    defense = CoherenceRestoredSpectralAngularConsensus(
+        enable_log_norm=False,
+        enable_head_body_angular=False,
+        enable_spectral_score=False,
+        enable_dominance_surgery=False,
+        enable_coherence_restoration=False,
+        enable_momentum=False,
+    )
+
+    result, metadata = defense.aggregate(
+        updates,
+        global_weights,
+        client_sample_counts={0: 1, 1: 3},
+    )
+
+    assert metadata["accepted_clients"] == [0, 1]
+    assert metadata["cr_sac"]["aggregation_weights"] == {0: 0.25, 1: 0.75}
+    assert np.allclose(result["body.weight"], [2.5])
+
+
+def test_unsupported_root_inputs_are_explicitly_deprecated():
+    global_weights = {"body.weight": np.zeros(1, dtype=np.float32)}
+    updates = {
+        0: {"body.weight": np.asarray([1.0], dtype=np.float32)},
+        1: {"body.weight": np.asarray([3.0], dtype=np.float32)},
+    }
+    defense = CoherenceRestoredSpectralAngularConsensus(
+        enable_log_norm=False,
+        enable_head_body_angular=False,
+        enable_spectral_score=False,
+        enable_dominance_surgery=False,
+        enable_coherence_restoration=False,
+        enable_momentum=False,
+    )
+
+    with pytest.warns(DeprecationWarning, match="does not use.*root"):
+        result, metadata = defense.aggregate(
+            updates,
+            global_weights,
+            server_root_grad={"body.weight": np.asarray([10.0], dtype=np.float32)},
+            server_root_data=(
+                np.asarray([[0.0]], dtype=np.float32),
+                np.asarray([0], dtype=np.int64),
+            ),
+            class_conditional_grads={0: np.asarray([10.0], dtype=np.float32)},
+        )
+
+    assert metadata["cr_sac"]["unsupported_inputs"] == [
+        "server_root_grad",
+        "server_root_data",
+        "class_conditional_grads",
+    ]
+    assert np.allclose(result["body.weight"], [2.0])
+
+
+def test_server_omits_root_signals_for_cr_sac():
+    defense = CoherenceRestoredSpectralAngularConsensus(
+        enable_log_norm=False,
+        enable_head_body_angular=False,
+        enable_spectral_score=False,
+        enable_dominance_surgery=False,
+        enable_coherence_restoration=False,
+        enable_momentum=False,
+    )
+    server = FederatedServer(
+        input_dim=2,
+        num_classes=2,
+        aggregator=defense,
+        X_root=np.zeros((2, 2), dtype=np.float32),
+        y_root=np.asarray([0, 1], dtype=np.int64),
+    )
+    updates = {
+        cid: {
+            key: (
+                value + 0.01
+                if np.issubdtype(value.dtype, np.floating)
+                else value.copy()
+            )
+            for key, value in server.global_weights.items()
+        }
+        for cid in range(3)
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        metadata = server.aggregate_round(updates, round_idx=1)
+
+    assert not any(item.category is DeprecationWarning for item in caught)
+    assert metadata["cr_sac"]["unsupported_inputs"] == []
 
 
 def test_benign_cohort_is_not_dropped_and_availability_is_separate():

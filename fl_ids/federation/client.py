@@ -63,12 +63,26 @@ class FederatedClient:
         self.model_kwargs = dict(model_kwargs or {})
         self.num_classes = num_classes
 
-        # Poison data if under data-poisoning attack (e.g. Backdoor, LabelFlip)
-        if self.attack is not None:
-            self.X_train, self.y_train = self.attack.poison_data(X_train, y_train, self.client_id)
-        else:
-            self.X_train, self.y_train = X_train, y_train
+        # Keep an immutable local baseline. Several simulated attacks select
+        # their poisoned rows from ``current_round``; applying them only here
+        # would silently freeze that selection at round zero.
+        self._clean_X_train = np.asarray(X_train).copy()
+        self._clean_y_train = np.asarray(y_train).copy()
+        self._refresh_training_data()
 
+        self.num_samples = len(self.X_train)
+
+    def _refresh_training_data(self) -> None:
+        """Rebuild this round's local data from the unmodified client partition."""
+        if self.attack is None:
+            self.X_train = self._clean_X_train.copy()
+            self.y_train = self._clean_y_train.copy()
+        else:
+            self.X_train, self.y_train = self.attack.poison_data(
+                self._clean_X_train,
+                self._clean_y_train,
+                self.client_id,
+            )
         self.num_samples = len(self.X_train)
 
     def train(
@@ -84,6 +98,8 @@ class FederatedClient:
         """
         if round_idx is not None and self.attack is not None and hasattr(self.attack, "set_round"):
             self.attack.set_round(int(round_idx))
+        if self.attack is not None:
+            self._refresh_training_data()
 
         if len(self.X_train) == 0:
             return copy.deepcopy(global_weights), {

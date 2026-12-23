@@ -1,51 +1,63 @@
-# Evidence Summary
+# Evidence Summary and Reviewer-Style Scorecard
 
-| Reviewer concern | New numbers | Verdict |
-|---|---|---|
-| Controls at k=f+1 | No completed review JSON was produced; no new numbers are available. | inconclusive |
-| Largest loss at k=f+1 vs k=3 artifact | No completed f/k sweep was produced; no new numbers are available. | inconclusive |
-| Concentrated-class recall loss hidden by 3-class mean | The script now reports both `concentrated_class_recall` and `three_class_mean_recall`, but the run was stopped before JSON output. | inconclusive |
-| Holder acceptance per seed and intervals | The analysis script now uses per-seed means and t/bootstrap intervals; no completed seed matrix exists. | inconclusive |
-| Single-factor layout sign flip | No completed paired layout JSON exists. | inconclusive |
-| Longer training and Macro-F1 | No completed 30-round 10,000-flow JSON exists. | inconclusive |
-| 20-seed poisoning stability and ASR bimodality | No completed poisoning JSON exists; per-seed ASR values cannot be reported. | inconclusive |
+This is an evidence-based internal assessment, not an external peer review or an Agent Council verdict. Scores rate how well each reported measure supports the paper's claims, not the numerical performance itself.
 
-## 20-seed f/k sweep
+## Evidence anchor
 
-| Reviewer concern | New numbers | Verdict |
-|---|---|---|
-| Largest loss at k=f+1 | f=1,k=2: FedAvg 0.863355, MK 0.055903, paired diff -0.807452 (t CI [-0.940759,-0.674145], bootstrap [-0.920040,-0.679708], Holm p 1.2227488e-09). f=2,k=3: diff -0.403124 (CI [-0.659074,-0.147174], Holm p 0.0417439). f=3,k=4: diff 0.000000. | contradicts a universal k=f+1 loss; supports the result for f=1 and f=2 only |
-| Concentrated-class recall loss hidden by 3-class mean | The 20-seed file reports separate `concentrated_class_recall`; at f=1,k=2 concentrated recall is 0.055903 for MK and 0.863355 for FedAvg. At f=2,k=3 it is 0.523608 versus 0.926732. | supports the draft concern |
-| Holder acceptance per seed and intervals | Per-seed mean acceptance: f=1,k=2 0.510000; f=2,k=3 0.576667; f=3,k=4 0.727500. Seed-level values and paired analysis are in `analysis_out_20261221.json`. | supports replacing pooled binomial inference |
-| Controls at k=f+1 | Not run in the completed sweep; control JSON is absent. | inconclusive |
-| Single-factor layout sign flip | Not run. | inconclusive |
-| Longer training and Macro-F1 | Not run. | inconclusive |
-| 20-seed poisoning stability and ASR bimodality | Not run. | inconclusive |
+- Current result: [`results/review_experiments_all.json`](../results/review_experiments_all.json)
+- Re-analysis: [`analysis_out_all.json`](./analysis_out_all.json), generated from the result file by [`analysis.py`](./analysis.py)
+- Experiment commit: `5305fda9774782af7bcd7a89ef05955ad2e1972b`
+- Dataset SHA-256: `4e8c9ac5cfda1ba1b3f1dbe450feed0dde48b809425bf65eabcd23086afb6624`
+- Seeds: 3001--3020 (20 paired runs)
+- Primary f=2 sweep: 2,500 sampled flows, disjoint 120-flow root set, 75/25 train/test split, five rounds, class ID 1 concentrated among k holders
+- The source dataset is not included in the repository. The saved hash and sampler version improve provenance but do not remove the need to obtain the same source file for an independent rerun.
+- The primary test splits contain only 8--21 class-1 positives per seed (median 16). Thus each seed's recall is a coarse estimate.
+- Direct prior-art checks: Yahya's 2026 journal article studies rare classes held by all, two, or one honest client and reports 0% recall for some one-holder Multi-Krum cases ([DOI](https://doi.org/10.31185/wjes.v14.i4.1055)); Noura and Salman report under-represented testbed exclusion in cross-testbed FL-IDS ([arXiv](https://arxiv.org/abs/2612.13972)); and Aljumaily et al. report 40.7% acceptance for atypical versus 93.5% for typical sites ([arXiv](https://arxiv.org/abs/2610.12704)). The official PMLR abstract for [BOBA](https://proceedings.mlr.press/v238/bao24a.html) addresses label skew and reports selection bias in standard robust aggregators. The manuscript now describes its contribution as a bounded replication/extension, not the discovery of holder-count sensitivity.
 
-## 2-seed smoke only
+## Primary f=2 evidence
 
-| Cell | FedAvg concentrated recall | Multi-Krum concentrated recall | Holder acceptance |
-|---|---:|---:|---:|
-| f=1,k=2 | 1.0000 | 0.0000 | 0.5000 |
-| f=2,k=3 | 1.0000 | 0.2000 | 0.5667 |
-| f=3,k=4 | 1.0000 | 1.0000 | 0.7500 |
+| k | FedAvg class-1 recall | Multi-Krum class-1 recall | Paired difference (95% t CI) | Holder acceptance | Worst-case lower bound |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.1589 | 0.0000 | -0.1589 [-0.2918, -0.0260] | 0.0% | 0.0% |
+| 2 | 0.8634 | 0.0000 | -0.8634 [-0.9850, -0.7417] | 1.0% | 0.0% |
+| 3 | 0.9267 | 0.5236 | -0.4031 [-0.6591, -0.1472] | 57.7% | 33.3% |
+| 4 | 0.9743 | 0.9743 | 0.0000 | 82.0% | 50.0% |
+| 6 | 0.9743 | 0.9743 | 0.0000 | 88.2% | 66.7% |
 
-This is a 2-seed pipeline smoke from `results/review_experiment_smoke_20261221.json`, not a statistically meaningful f/k result. It verifies that the runner, concentrated recall, per-seed holder acceptance, provenance, analysis, and figures execute.
+Complementary per-arm means (three-class mean recall, Macro-F1, accuracy) are reported in [`main.tex`](./main.tex) and `analysis_out_all.json`. The all-mode result also contains f=1 and f=3 sweep/control cells; those are not summarized as primary paper claims.
 
-## Independent Claude review
+## Other current results
 
-Claude rated the current evidence **5.5 / 10**. It identified:
+- **Controls (f=2, k=1,2,3):** dropping two typical clients from FedAvg gave concentrated recall 0.5113, 0.9267, and 0.9743; forcing holders into Multi-Krum gave 0.4119, 0.9743, and 0.9743; dropping the first min(k,f) holders from FedAvg gave 0.0 in each cell. The placebo is not neutral, and the controls do not establish a general causal mechanism.
+- **Longer training:** with 10,000 flows and 30 rounds, both methods had zero class-1 recall at k=1,2; at k=3 FedAvg was 0.0495 versus 0 for Multi-Krum; at k=5 both were 0.9905. This weakens a simple claim that the short-run result generalizes.
+- **Layout:** the paired Dirichlet-minus-IID class-1 recall difference was +0.2531 (95% paired-t CI [-0.0589, +0.5652], paired sign-flip p=0.1006). Concentrating all three rare classes reduced class-1 recall from 0.5236 to 0.0333 (95% paired-t CI for the difference [-0.7024, -0.2782], paired sign-flip p=0.0007).
+- **Simulated poisoning:** FedAvg vs Multi-Krum ASR was 0.9066 vs 0.3533; class-1 recall was 0.9743 under both. The poisoners are simulated, and all ten clients are class-1 holders in this comparison. It is not evidence of a generally superior defense.
+- **Energy and latency:** repository profiler outputs are model-based estimates, not device measurements. They are excluded from the paper's empirical claims.
 
-| Concern | Verdict |
-|---|---|
-| f=1,k=2 anomaly | Strongest unresolved result; per-round kept-holder logs and a k-f lower-bound test are required |
-| 0.974351 ceiling cells | Uninformative until per-seed positive support and zero-variance handling are inspected |
-| k=f+1 generality | Inconclusive; current evidence has losses for f=1/2 and a ceiling at f=3 |
-| Placebo vs forced inclusion | Supports holder identity at f=1,k=2 and f=2,k=3; placebo and forced inclusion are not independent proofs |
-| Statistics | Paired sign-flip randomization, exact zero-variance handling, stated Holm family, and per-seed scatter plots remain required |
+## Metric-by-metric score
 
-Minimum-viable next experiment: run FedAvg, natural Multi-Krum, FedAvg minus min(k,f) holders, and FedAvg minus f random typical clients for f in {1,2} and k=1..5, over 20 seeds, using class IDs 1 and 5, while logging kept holders per round and test-positive count per seed.
+Scoring guide: 0 = invalid or unavailable; 5 = useful but materially limited; 10 = strong, well-powered, independently replicated measurement.
 
-The 20-seed class-1 control rerun with the holder-dropped mirror is currently running as `review_controls_mirror_20261221.json`; no 20-seed claim is made until that JSON is written.
+| Measure | Score / 10 | Reviewer rationale |
+|---|---:|---|
+| Concentrated-class recall | 5 | Directly answers the narrow question and uses paired seeds, but only 8--21 positive examples per test seed and one primary traffic class. |
+| Three-class mean recall | 5 | Provides broader class coverage, but averaging can conceal the behavior of individual classes; per-class uncertainty should be reported. |
+| Holder acceptance | 6 | Directly measures the proposed mechanism and is summarized per seed, but acceptance alone is not causal evidence and is sensitive to this partition/selection rule. |
+| Macro-F1 | 5 | Captures global class balance, but remains modest (roughly 0.42--0.52) and the main effect may be diluted by the common classes. |
+| Accuracy | 4 | Available in per-seed outcomes, but less informative under enriched/imbalanced class support and not the primary endpoint. |
+| Backdoor ASR | 4 | Operationally measurable in the simulator, but covers one trigger and one poisoning configuration on one dataset. |
+| Energy / latency estimates | 1 | Formula-based estimates are not hardware observations; they should not support deployment claims. |
+| Seed-level uncertainty and tests | 6 | Paired seed-level intervals and a stated Holm family improve inference; small test support and limited independent datasets remain major constraints. |
 
-The 20-seed full matrix was stopped after 68 minutes and before the script wrote `results/review_experiments_20261221.json`. The existing availability-matrix result remains: Multi-Krum and FedAvg appeared identical because the old availability runner passed `f=0` to Multi-Krum for `dos_availability`. This finding supports that the old identity was a protocol configuration issue, not a new defense result.
+## Overall reviewer-style verdict
+
+**4.5/10 — weak reject.** Dimension scores: novelty 3, technical soundness 5, experimental rigor 5, reproducibility 6, external validity 3 (weights 20%, 25%, 25%, 15%, 15%; weighted score 4.45, rounded to 4.5). Reproducibility scores higher than the earlier assessment because the complete result now has a code commit, sampler identity, dataset hash, environment, seed list, and regenerated analysis output. Novelty scores lower after verifying direct prior work on rare classes held by one, two, and all honest clients. These offsetting review changes do not constitute new scientific evidence.
+
+## Highest-value next work
+
+1. Increase class-1 test support substantially and report per-class counts and uncertainty; repeat on additional intrusion datasets and rare classes.
+2. Freeze the primary endpoint and planned contrasts before running, then report all f/k cells and multiplicity-adjusted inference.
+3. Randomize placebo client identities across seeds; the current placebo removes the first typical IDs.
+4. Expand non-IID and longer-training studies without pooling them with the current short IID sweep.
+5. Add a clean, cross-platform dataset/setup path and verify a fresh independent rerun against the recorded source hash.
+6. Keep energy/latency claims explicitly modeled unless measured on specified hardware; complete the prior-art search and, if broadening the experiment, compare against heterogeneity-aware BOBA/bucketing and Bulyan under a frozen protocol.

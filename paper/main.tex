@@ -15,7 +15,7 @@
 
 \begin{document}
 
-\title{Do Byzantine-Robust Aggregators Silence Rare-Attack Clients? A Controlled Study for Federated Intrusion Detection at the 6G IoT Edge}
+\title{Do Byzantine-Robust Aggregators Silence Rare-Attack Clients? A Controlled Federated Intrusion Detection Study}
 
 \author{\IEEEauthorblockN{Shounak Banerjee}
 \IEEEauthorblockA{\textit{Indian Institute of Information Technology Sri City}\\
@@ -25,7 +25,7 @@ Sri City, India}
 \maketitle
 
 \begin{abstract}
-Robust aggregation rules protect federated intrusion detectors from poisoned clients. They may also reject honest clients that hold rare attack traffic. We test this risk in a controlled study on real NetFlow data (NF-ToN-IoT-V2), used as a stand-in for 6G IoT edge traffic. We change the number $k$ of clients that hold a rare attack class ($k=1,2,3,5$ of 10 clients) and compare Multi-Krum, set for $f=2$ attackers, with plain averaging over 20 paired seeds. Multi-Krum accepted the holder's update in 0.0\% and 0.5\% of holder-rounds at $k=1$ and $k=2$, and in 52\% and 82\% at $k=3$ and $k=5$. Rare-class recall did not drop at $k=1,2$ (paired differences $-0.003$ and $-0.009$; both 95\% intervals include zero), but recall was already low there. Recall fell by 0.137 (95\% CI $-0.190$ to $-0.085$) at $k=3$, and the loss vanished at $k=5$. Dropping two typical clients from plain averaging changed recall by only $+0.005$, so lost data volume does not explain the result. On a second data layout with uneven background clients, the sign flipped, but the intervals were wide (5 seeds). Under trigger-backdoor poisoning, Multi-Krum cut attack success from 0.990 to 0.372 without lowering rare-class recall (0.326 against 0.209), while trimmed mean kept the backdoor (0.997) and gave the lowest rare-class recall (0.017). Rejecting rare-attack clients is real, but its cost depends on the data layout. It should be measured, not assumed.
+Robust aggregation rules protect federated intrusion detectors from poisoned clients, but may also reject honest clients that hold rare attack traffic. We test this risk with controlled holder and attacker budgets on real NF-ToN-IoT-V2 flows, used as a stand-in for 6G IoT edge traffic. In the 2,500-flow, five-round all-mode IID sweep, we vary the number $k$ of holders of one rare class ($k=1,2,3,4,6$ of 10 clients) for Multi-Krum with $f=2$ over 20 paired seeds. At $k=1,2,3$, concentrated recall was $0.1589$, $0.8634$, and $0.9267$ under FedAvg versus $0$, $0$, and $0.5236$ under Multi-Krum; paired differences were $-0.1589$, $-0.8634$, and $-0.4031$. Holder acceptance was 0.0\%, 1.0\%, and 57.7\%. At $k=4,6$, recall converged at 0.9743 and holder acceptance was 82.0\% and 88.2\%. Longer 10,000-flow/30-round runs showed no comparable recall gap at $k=1,2$: both rules had zero concentrated recall, and both reached 0.9905 at $k=5$. In the 20-seed layout comparison, changing the background to Dirichlet($0.3$) gave a paired variant-minus-IID difference of $+0.2531$ (95\% paired-$t$ CI $[-0.0589,+0.5652]$, sign-flip $p=0.1006$), so the layout change was not significant. Concentrating all three rare classes instead of one gave poor recall (0.0333 versus 0.5236). In the 20-seed current simulated trigger-poisoning run, Multi-Krum reduced ASR from 0.9066 to 0.3533, while concentrated recall was 0.9743 for both rules. These are controlled simulation findings, not 6G network or real-poisoning incidents.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -39,21 +39,21 @@ Future 6G networks are expected to connect very large numbers of IoT devices thr
 
 FL-IDS has a security problem of its own. A compromised node can send a bad update and damage the shared model \cite{fang2020}. It can also hide a backdoor in it \cite{bagdasaryan2020,wang2020}. To limit this damage, many systems replace the plain average with a Byzantine-robust rule. Examples are Multi-Krum \cite{blanchard2017}, the coordinate-wise trimmed mean and median \cite{yin2018}, and trust-based weighting \cite{cao2021}. Recent FL-IDS work builds on these rules \cite{aljumaily2026,tusar2026}.
 
-A recent line of work points to a side effect. Robust rules keep the updates that look alike and drop those that look different. But in intrusion detection, a site that sees a rare attack also looks different. Its update is unusual because it carries the rare signal. Under non-IID data, standard robust rules already lose accuracy, even without attackers \cite{li2024}. In FL-IDS, several studies report that robust rules exclude sites with atypical traffic. Multi-Krum accepted atypical oilfield sites 40.7\% of the time, against 93.5\% for typical ones \cite{aljumaily2026}. In one run, it dropped the single industrial testbed in every round when that testbed was a minority \cite{noura2026}. It reached 0\% recall on a rare class that only one honest client held \cite{yahya2026}. Rare-class scoring methods were proposed as a remedy \cite{stolz2026}.
+Prior work documents a side effect: an update that differs because of rare traffic may be rejected by an aggregator designed to keep similar updates. Under non-IID data, robust rules can lose accuracy even without attackers \cite{li2024}. In FL-IDS, Multi-Krum accepted atypical oilfield sites 40.7\% of the time, against 93.5\% for typical sites \cite{aljumaily2026}. Cross-testbed work reports exclusion of an under-represented honest industrial client, while Multi-Krum keeps each testbed when it is represented by two clients \cite{noura2026}. Yahya directly studies rare classes held by all, two, or one honest client and reports 0\% recall for some one-holder Multi-Krum cases, compared with 70.4\% under FedAvg \cite{yahya2026}. Rare-class scoring methods have also been proposed \cite{stolz2026}.
 
-These reports share a gap. In each of them, rejection is either a side measurement or one fixed layout. They do not show how rejection changes when the number of holders $k$ changes against the number of attackers $f$ the rule is built to resist. They also do not test the causal step. Does a rejected holder actually cost recall, or would recall be low anyway? And they rarely check whether the answer depends on how the other clients are set up. Without these three checks, a practitioner cannot tell when a robust rule is safe to use for rare attacks.
+Prior work already studies rare-class recall with one, two, and all honest holders under Multi-Krum; Yahya reports zero recall in a one-holder setting \cite{yahya2026}. Cross-testbed work also reports exclusion of an under-represented honest site \cite{noura2026}. Holder-count sensitivity and rare-class loss are therefore not new observations. Our narrower question is how a detailed holder-count sweep, holder-inclusion controls, and a small set of layout/training boundaries behave in one matched NF-ToN-IoT-V2 protocol. This is a bounded replication and extension, not a discovery claim or a complete answer to when robust aggregation is safe.
 
-This paper makes these checks. We ask one question: \emph{when does Multi-Krum silence clients that hold a rare attack class, and does the silencing cost detection?} Our contributions are four. First, we run a controlled sweep of the holder count $k$ against a fixed $f=2$, with 20 paired seeds, and compare the observed holder acceptance with a worst-case bound and with the chance level. Second, we add two causal controls: a placebo that removes two typical clients from plain averaging, and a forced-inclusion run that keeps the holders in Multi-Krum. Third, we repeat the sweep on a second data layout, to test whether the result depends on how the other clients are built. Fourth, we check the same aggregators under real-data trigger-backdoor poisoning, to show what the robust rules buy in return.
+This paper makes these checks. We ask one narrow question: \emph{in controlled clean and simulated-poisoning NF-ToN-IoT-V2 layouts, when does Multi-Krum silence holders of a rare class and what recall boundary accompanies that exclusion?} We do not claim a new rare-class defense or a new deployment-level robustness result. The contribution is controlled attribution and holder-exclusion analysis. We run a holder-count sweep against fixed $f=2$, add placebo and forced-inclusion controls, compare IID and Dirichlet layouts, and test the longer 10,000-flow/30-round boundary. We separately report a small simulated trigger-backdoor poisoning result as a robustness trade-off, not as a real-world poison incident.
 
 We report the results with honest limits. The data are enriched NetFlow records, not 6G radio traces, and the models are small. We also report where our first expectation failed.
 
-The rest of the paper is organized as follows. Section~II reviews related work. Section~III defines the setting, the aggregators and the metrics. Section~IV describes the data and the three experimental protocols. Section~V presents the results in the order in which the questions arise. Section~VI discusses the findings and their limits, and Section~VII concludes.
+The rest of the paper is organized as follows. Section~II reviews related work. Section~III defines the setting, the aggregators and the metrics. Section~IV describes the data and current experiment blocks. Section~V presents the results in the order in which the questions arise. Section~VI discusses the findings and their limits, and Section~VII concludes.
 
 %==========================================================
 \section{Related Work}
 %==========================================================
 \subsection{Robust aggregation and heterogeneity}
-Krum and Multi-Krum score each update by its distance to its nearest neighbours and keep the best-scored ones \cite{blanchard2017}. The coordinate-wise median and trimmed mean act on each parameter separately \cite{yin2018}. FLTrust weights updates by their similarity to an update computed on a small clean root set \cite{cao2021}. All of these rules assume that honest updates are close to each other. Heterogeneous data weakens this assumption. Theory shows that the breakdown point of robust rules falls under heterogeneity \cite{allouah2023}. Bucketing is one fix \cite{karimireddy2022}. Large experimental studies show that robust rules can fail even without attackers when data are non-IID \cite{li2024}. A medical study with a few hospitals separates ``lost honest data'' from ``attack damage'' with leave-out controls \cite{malkani2026}. These works use images or medical data, not intrusion detection.
+Krum and Multi-Krum score each update by its distance to its nearest neighbours and keep the best-scored ones \cite{blanchard2017}. The coordinate-wise median and trimmed mean act on each parameter separately \cite{yin2018}. FLTrust weights updates by their similarity to an update computed on a small clean root set \cite{cao2021}. These rules can favor similar updates, while heterogeneous data make honest updates differ. Theory shows that the breakdown point of robust rules falls under heterogeneity \cite{allouah2023}. Bucketing is one response \cite{karimireddy2022}; BOBA is designed specifically for label-skewed federated learning and reports selection bias and class-specific performance loss for standard robust aggregators \cite{bao2024boba}. Large experimental studies also show robust rules can fail without attackers when data are non-IID \cite{li2024}. A medical study with a few hospitals separates ``lost honest data'' from ``attack damage'' with leave-out controls \cite{malkani2026}. These methods motivate our question but are not evaluated in the current experiment matrix.
 
 \subsection{Federated intrusion detection}
 Many FL-IDS papers propose new aggregators and test them on public flow datasets \cite{putra2026,aljumaily2026}. NetFlow versions of common datasets give one shared feature set \cite{sarhan2020}. A leakage-free evaluation of backdoor defenses on three intrusion datasets (two in NetFlow form) found that strong triggers defeat all tested defenses \cite{tusar2026}. That study did not look at clients that hold rare classes.
@@ -76,18 +76,18 @@ Noura and Salman \cite{noura2026} & Three IoT testbeds & Two layouts (4:1:1, 2:2
 Yahya \cite{yahya2026}$^\dagger$ & Edge-IIoTset, UNSW-NB15 & Yes (1, 2, all holders) & Not stated & Two datasets \\
 Stolz et al.\ \cite{stolz2026}$^\dagger$ & IIoT dataset & Not stated & Not stated & Not stated \\
 Malkani \cite{malkani2026} & Medical (FLamby) & Not applicable & Leave-out twins & Three datasets \\
-\textbf{This work} & NF-ToN-IoT-V2 & Yes ($k=1,2,3,5$; $f=2$) & Placebo, forced inclusion & Yes (IID, Dirichlet) \\
+\textbf{This work} & NF-ToN-IoT-V2 & Yes ($k=1,2,3,4,6$; $f=2$) & Placebo, forced inclusion & Yes (IID, Dirichlet) \\
 \hline
 \end{tabular}
 \end{table*}
 
-To our knowledge, and in a literature search made in December 2026, no earlier work combines all three elements: a holder sweep tied to the attacker budget $f$, causal controls, and a second layout. We do not claim a new aggregator. We do not claim that rejection is new; it has been reported before. Our claim is about measurement: how large the effect is, when it appears, and what it costs.
+The selected studies above report related rejection and rare-class effects. Our narrow distinction is to measure holder acceptance and recall together under a holder-count sweep, with controls, for this dataset and protocol. This selected comparison is not an exhaustive prior-art search; we do not claim that rejection is new or that this study invents a defense.
 
 %==========================================================
 \section{Problem Setting}
 %==========================================================
 \subsection{Federation and notation}
-A server trains a global classifier with $n=10$ clients for $R=5$ rounds. In each round, client $i$ trains the current model locally and returns an update $u_i\in\mathbb{R}^d$. The server combines the updates with an aggregator. The server assumes that at most $f$ clients are Byzantine. We set $f=2$ throughout.
+A server trains a global classifier with $n=10$ clients. In the primary sweep, it trains for $R=5$ rounds and assumes at most $f=2$ Byzantine clients. The longer-training boundary uses 30 rounds; supplemental sweep/control cells also include $f=1$ and $f=3$. In each round, client $i$ trains the current model locally and returns an update $u_i\in\mathbb{R}^d$. The server combines the updates with an aggregator.
 
 A set of $k$ clients, called \emph{holders}, own the training flows of a rare attack class. The other $n-k$ clients are \emph{typical}. Figure~\ref{fig:arch} shows the design. The study is built around one measurement chain: aggregator $\rightarrow$ acceptance of the holders $\rightarrow$ recall of the rare class.
 
@@ -104,8 +104,8 @@ A set of $k$ clients, called \emph{holders}, own the training flows of a rare at
   ctl/.style={box, dashed, fill=yellow!12, minimum width=56mm},
   arr/.style={-{Stealth[length=2.2mm]}, thick}
 ]
-\node[hold] (h) at (0,0.9) {Holders: $k$ clients\\rare class + common traffic};
-\node[typ] (t) at (0,-0.9) {Typical clients: $10-k$\\common traffic only};
+\node[hold] (h) at (0,0.9) {Holders: $k$ clients\\class 1 + background traffic};
+\node[typ] (t) at (0,-0.9) {Typical clients: $10-k$\\background classes};
 \node[agg, minimum width=40mm] (a) at (6.0,0) {Server aggregator\\[1mm]
 \footnotesize FedAvg: mean of all 10\\
 \footnotesize Multi-Krum ($f=2$): keeps 8};
@@ -127,16 +127,16 @@ A set of $k$ clients, called \emph{holders}, own the training flows of a rare at
 \subsection{Aggregators}
 \emph{FedAvg} averages all updates, weighted by sample counts \cite{mcmahan2017}. \emph{Multi-Krum} follows Blanchard et al.\ \cite{blanchard2017}. It gives each update a score equal to the sum of its squared distances to its $n-f-2$ nearest other updates. It then averages the $m=n-f=8$ updates with the lowest scores and drops the other $f=2$. The rule needs $n\ge 2f+3$, which holds here ($10\ge 7$). The \emph{trimmed mean} removes the 2 largest and 2 smallest values of each parameter (trim fraction $\beta=0.2$) and averages the rest \cite{yin2018}. The \emph{coordinate median} takes the median of each parameter \cite{yin2018}. \emph{FLTrust} weights updates by their cosine similarity to an update computed on a clean root set held by the server \cite{cao2021}.
 
-\subsection{Support-counting prediction}
-Multi-Krum always drops exactly $f$ clients. Suppose the holders are always the clients farthest from the rest. Then at most $\min(k,f)$ holders are dropped, and the share of holders accepted is
+\subsection{Worst-case holder-acceptance bound}
+Multi-Krum always drops exactly $f$ clients. Suppose the holders are always the clients farthest from the rest. Then at most $\min(k,f)$ holders are dropped. In this worst case, the minimum possible share of holders accepted is
 \begin{equation}
-a_{\max}(k,f)=\frac{\max(0,\,k-f)}{k}.
+a_{\min}(k,f)=\frac{\max(0,\,k-f)}{k}.
 \label{eq:bound}
 \end{equation}
-For $f=2$ this gives 0, 0, 0.33 and 0.60 for $k=1,2,3,5$. It is a worst case, because it assumes the holders are always the farthest clients. If instead Multi-Krum dropped two clients at random, each client would be accepted with probability $(n-f)/n=0.8$. We use $0.8$ as the chance level. Equation~\eqref{eq:bound} leads to a simple hypothesis: holders are silenced when $k\le f$.
+For $f=2$ this lower bound is $0$, $0$, $0.33$, $0.50$, and $0.67$ for $k=1,2,3,4,6$. It is a worst-case bound, not a prediction of observed acceptance. If instead Multi-Krum dropped two clients uniformly at random, each client would be accepted with probability $(n-f)/n=0.8$. We use $0.8$ as the chance reference. The $f=2$ sweep tests $k=1,2,3,4,6$; it does not add fabricated $k=5$ results.
 
 \subsection{Metrics}
-\emph{Rare-class recall} is the mean recall over the rare classes in the test set (Backdoor, MITM and Ransomware traffic; Section~IV). \emph{Holder acceptance} is the share of holder updates that the aggregator kept, pooled over rounds, seeds and holders. \emph{Macro-F1} is the unweighted mean F1 over classes. For poisoning, the \emph{attack success rate} (ASR) is the share of triggered, non-target test rows that the model labels as the target class.
+\emph{Concentrated-class recall} is recall for the one concentrated traffic class (class ID 1, Backdoor) on the held-out test set. It is distinct from \emph{three-class mean recall}, the unweighted mean recall for the three rare traffic classes (IDs 1, 5, and 7). \emph{Holder acceptance} is first averaged over rounds within each seeded run, as the fraction of holder updates accepted; the seed-level runs, not rounds, are the inferential units. \emph{Macro-F1} is the unweighted mean F1 over all classes. For poisoning, the \emph{attack success rate} (ASR) is the share of triggered, non-target test rows that the model labels as the target class.
 
 \emph{Naming note.} ``Backdoor'' is both a traffic class in ToN-IoT and the name of an attack on the model. To avoid confusion, we write \emph{Backdoor (traffic class)} for the first and \emph{trigger-backdoor poisoning} for the second.
 
@@ -144,148 +144,135 @@ For $f=2$ this gives 0, 0, 0.33 and 0.60 for $k=1,2,3,5$. It is a worst case, be
 \section{Experimental Design}
 %==========================================================
 \subsection{Data}
-We use NF-ToN-IoT-V2, the second NetFlow version of the ToN-IoT dataset (the NetFlow dataset family is described in \cite{sarhan2020}). It has NetFlow records with 41 features after identifiers are removed and 10 classes (Benign, Backdoor, DDoS, DoS, Injection, MITM, Password, Ransomware, Scanning, XSS). The full file holds 13,135,881 flows. We draw a class-enriched random sample for each seed, with a floor of rare flows per rare class (80 in Protocol~A, before the split). The rare classes are Backdoor, MITM and Ransomware. Features are scaled using statistics from the training split only. The samples are not at operational class prevalence. No 6G radio-layer data exist for this task, so the NetFlow data act as a proxy for IoT traffic that an edge node would see.
+We use NF-ToN-IoT-V2, the second NetFlow version of the ToN-IoT dataset (the NetFlow dataset family is described in \cite{sarhan2020}). It has 41 features after identifiers are removed and 10 classes (Benign, Backdoor, DDoS, DoS, Injection, MITM, Password, Ransomware, Scanning, XSS). For each seed, the current experiment samples 2,500 flows using the repository's stratified-reservoir sampler, with a minimum of 80 samples for each rare class before holdout. The rare classes are Backdoor, MITM and Ransomware. A disjoint 120-flow root set is removed first and reserved for FLTrust; other aggregators do not use it. The remaining 2,380 flows are randomly split 75/25 into train and test. Features are scaled using training data only. For the primary class-1 evaluation, the 20 test splits contain 8--21 positive examples (median 16), so per-seed recall has limited resolution. Samples are class-enriched and do not reflect operational prevalence. No 6G radio-layer data exist for this task, so these NetFlow records are an intrusion-detection proxy, not a 6G deployment dataset.
 
 \subsection{Model and training}
-The classifier is a multilayer perceptron (MLP) with layers 41--128--64--10, LayerNorm, ReLU and dropout 0.2. Each client trains for one local epoch with Adam (learning rate 0.005) and cross-entropy loss, with no class weights. Models are small, and Macro-F1 stays near 0.45 (Section~V-E). The code uses PyTorch. Hardware was not recorded; the saved run times were 0.2--0.4\,s per run in Protocol~C.
+The classifier is a multilayer perceptron (MLP) with layers 41--128--64--10, LayerNorm, ReLU and dropout 0.2. Each client trains for one local epoch with Adam (learning rate 0.005), batch size 64 and cross-entropy loss, with no class weights. The primary sweep uses five communication rounds; the longer-training boundary uses 30. Macro-F1 remains modest (about 0.45--0.52 in the current runs).
 
-\subsection{Three protocols}
-We use three protocols, defined in Table~\ref{tab:protocols}. They differ in how the clients are built, so they can show whether a result depends on the layout.
+\subsection{Current experiment blocks}
+The current results are generated by \texttt{scripts/run\_review\_experiments.py --mode all} and saved in \texttt{results/review\_experiments\_all.json}. The primary claim concerns the $f=2$ sweep. The artifact also includes $f=1$ and $f=3$ sweep/control cells; these additional cells are retained for audit but are not summarized in the main-text tables.
 
-\emph{Protocol A} (confirmatory) isolates the holders. The training flows of one rare class (Backdoor traffic) are split evenly among the $k$ holders. Each holder also gets one tenth of the non-rare flows. The other $10-k$ clients get equal, IID chunks of the non-rare flows. The holders are therefore the only unusual clients. The other two rare classes stay in the non-rare pool and are spread IID over all clients. Recall is still averaged over all three rare classes, so only one third of the metric reacts to the holders. Effects on the concentrated class could be about three times larger than the numbers we report.
+\emph{Primary sweep and controls.} For each of 20 seeds (3001--3020), one rare class (class ID 1) is concentrated among $k$ holders; all other classes are partitioned across clients. Background classes are IID in the primary sweep. The current artifact contains the $f=2$ sweep at $k=1,2,3,4,6$ and control arms for $f=1,2,3$. For the main-text $f=2$ controls, placebo FedAvg removes the first two typical client IDs, forced inclusion retains holders in the Multi-Krum set, and holder-dropped FedAvg removes the first $\min(k,f)$ holders. These are deterministic client-ID controls, not randomized client-removal experiments.
 
-\emph{Protocol B} (support counting) makes all three rare classes held only by the $k$ holders. Common classes are spread over all 10 clients with a Dirichlet($0.3$) prior \cite{hsu2019}. The background clients are therefore uneven.
+\emph{Layout boundary.} At $f=2,k=3$, one paired comparison changes typical-client background allocation from IID to Dirichlet($0.3$); another concentrates all three rare classes (IDs 1, 5, and 7) among the holders instead of only class 1.
 
-\emph{Protocol C} (poisoning) uses Dirichlet($0.3$) clients and two malicious clients that add a trigger of magnitude 4.0 to features 0--2 in half of their training rows and relabel those rows as Benign (the target class). They boost their update by a factor of 2.0. The server keeps a disjoint root set of 120 flows for FLTrust. We call a client \emph{atypical} when it holds at least 15\% of some rare class.
+\emph{Longer-training boundary.} This uses 10,000 sampled flows, a 120-flow disjoint root set, 30 rounds, and $k=1,2,3,5$ at $f=2$, with the same 20 seeds. It is a separate boundary condition, not pooled with the five-round sweep.
+
+\emph{Simulated poisoning.} This uses 2,500 sampled flows, five rounds, $f=2$, and a Dirichlet($0.3$) background. Here $k=10$: all clients carry the concentrated class, and clients 0 and 1 are the two simulated poisoners. They add a magnitude-4 trigger to features 0--2 in half of their training rows, relabel those rows as Benign, and scale their update by 2.0. This setup measures one simulated trigger condition and is not a real incident or broad defense evaluation.
 
 \begin{table*}[t]
-\caption{The three protocols. All use $n=10$ clients, $f=2$, 5 rounds and the same MLP.}
+\caption{Current experiment blocks. All use 10 clients, the same MLP, and the saved 20 seeds unless noted.}
 \label{tab:protocols}
 \centering
 \renewcommand{\arraystretch}{1.1}
-\begin{tabular}{|l|l|l|l|}
+\begin{tabular}{|l|c|c|c|p{7.1cm}|}
 \hline
- & \textbf{A: confirmatory} & \textbf{B: support counting} & \textbf{C: poisoning} \\
+\textbf{Block} & \textbf{Sample} & \textbf{Rounds} & \textbf{Seeds} & \textbf{Setting} \\
 \hline
-Sample size per seed & 2,500 flows & 4,000 flows & 4,000 flows \\
-Train/test split; batch size & 80/20; 64 & 75/25; 32 & 75/25; 32 \\
-Rare-flow floor per class & 80 & 100 & dataset default \\
-Rare class held by & $k$ holders, Backdoor (traffic class) only & $k$ holders, all three rare classes & Dirichlet(0.3) split \\
-Other clients & IID chunks of non-rare flows & Dirichlet(0.3) over common classes & Dirichlet(0.3) \\
-Attackers & none & none & 2 of 10 (trigger backdoor) \\
-Root set for FLTrust & none & 200 flows & 120 flows \\
-Seeds & 2001--2020 (20) & 42--46 (5) & 42--46 (5) \\
+\textbf{Sweep/controls} & 2,500 & 5 & 3001--3020 & 120 root flows; remaining data split 75/25; primary $f=2$, $k=1,2,3,4,6$; artifact also stores $f=1,3$. \\
+\textbf{Layout} & 2,500 & 5 & 3001--3020 & $f=2,k=3$; IID versus Dirichlet(0.3), or one versus three concentrated rare classes. \\
+\textbf{Longer training} & 10,000 & 30 & 3001--3020 & 120 root flows; $f=2,k=1,2,3,5$. \\
+\textbf{Poisoning} & 2,500 & 5 & 3001--3020 & $f=2,k=10$; Dirichlet(0.3) background; two simulated poisoners. \\
 \hline
 \end{tabular}
 \end{table*}
 
 \subsection{Controls}
-\emph{Control 1 (placebo).} If rejection hurts only because two clients' data are lost, then removing two typical clients from FedAvg should hurt too. We drop two typical clients from FedAvg at $k=1$ and compare recall with full FedAvg.
+\emph{Control 1 (placebo).} If rejection hurts only because two clients' data are lost, then removing two typical clients from FedAvg should hurt too. We drop two typical clients from FedAvg and compare recall with full FedAvg.
 
-\emph{Control 2 (forced inclusion).} We run Multi-Krum at $k=1$ but force the holder into the set of kept updates. If rejection is the cause, recall should move back toward FedAvg.
-
-\emph{Parity check.} Multi-Krum with $f=0$ keeps all updates and should match FedAvg. This tests the code.
+\emph{Control 2 (forced inclusion).} We force all designated holders into the Multi-Krum kept set. If rejection is the cause, recall should move back toward FedAvg.
 
 \subsection{Statistics}
-All Protocol~A comparisons are paired by seed (the same data and the same split for both aggregators). We report the mean paired difference with a two-sided 95\% interval based on the $t$ distribution with 19 degrees of freedom. The saved file used a normal interval; we recomputed all intervals with $t$ from the stored standard errors. The conclusions did not change. We test equivalence for the placebo with two one-sided tests (TOST) at a margin of $\pm0.05$ recall. For acceptance, we use a one-sided binomial test of the observed share against the chance level of 0.8. Protocol~B saved only means and standard deviations over 5 seeds, so we use Welch intervals and cannot pair seeds. Protocol~C saved per-seed values, so we pair by seed and use $t$ intervals with 4 degrees of freedom. These intervals are wide because $n=5$.
+All current comparisons are taken from \texttt{results/review\_experiments\_all.json}, which records 20 seeds (3001--3020). Paired arms use the same seeded sample and split. Each seed is the inferential unit; holder acceptance is averaged over rounds within a seed, so rounds are not treated as independent observations. Paired Student-$t$ 95\% intervals use 19 degrees of freedom. The analysis script Holm-adjusts the paired-$t$ $p$-values across the 14 concentrated-recall $f/k$ sweep comparisons; these confidence intervals are unadjusted. Layout intervals are paired-$t$ intervals, while the quoted layout $p$-values are unadjusted paired sign-flip randomization estimates from 10,000 resamples. Older protocol and defense artifacts are archival and are not mixed into current conclusions.
 
 \subsection{Reproducibility}
-The code, the saved result files and our re-analysis script are in the project repository (github.com/shounak-max/6giotsecurity). We could not rerun the experiments for this paper, because the sampled data files are not in the repository. We therefore re-analysed the saved result files only. The re-analysis reproduced the saved Protocol~C means and standard deviations exactly. The saved results do not record the version of the sampler that drew the flows, which is a caveat for comparing across protocols.
+The current all-mode experiment was run locally from commit \texttt{5305fda}; its result file records the sampler version, source-dataset SHA-256, seed list, software versions, operating system, CPU model, logical cores, and memory. The run used Python 3.12.16, NumPy 2.5.5, pandas 3.1.1, and CPU-only PyTorch 2.16.0 on Windows 11 with an Intel Core i5-13420H. The sampled data are not bundled, so independent reproduction requires obtaining the same NF-ToN-IoT-V2 source file and verifying its recorded SHA-256. To rerun the study, use the command documented in \texttt{scripts/README.md}; to recompute the statistics, run \texttt{python paper/analysis.py --input results/review\_experiments\_all.json --output paper/analysis\_out\_all.json}. Earlier fixed-mass and defense outputs remain archival and are not mixed into current tables.
 
 %==========================================================
 \section{Results}
 %==========================================================
-We present the results in the order in which each question follows from the last. First we check that the code behaves correctly. Then we measure holder acceptance and recall as $k$ changes (Protocol~A). Next we test the cause with the two controls. Then we check whether the answer depends on the layout (Protocol~B). Last, we show what the robust rules buy under poisoning (Protocol~C).
-
-\subsection{Sanity check}
-With $f=0$, Multi-Krum reached a recall of 0.2288 and FedAvg 0.2298. The paired difference was $-0.0010$. The two rules agree, as expected.
+We present the results in the order in which each question follows from the last. We measure holder acceptance and concentrated-class recall as $k$ changes, test holder exclusion with two controls, check sensitivity to layout and training duration, and then report the simulated poisoning trade-off.
 
 \subsection{Holder acceptance and recall as $k$ grows}
-Table~\ref{tab:A} and Fig.~\ref{fig:ksweep} show Protocol~A. Panel~(b) of Fig.~\ref{fig:ksweep} gives acceptance. At $k=1$ and $k=2$, Multi-Krum almost never kept the holders (0.0\% and 0.5\%). This matches Eq.~\eqref{eq:bound}, which gives 0 at both values. At $k=3$ the observed acceptance was 52.3\%, above the worst-case 33.3\% and below chance (0.8). At $k=5$ it was 81.8\%, which is not different from chance (binomial $p=0.86$). So the holders are silenced when $k\le f$, and are treated like any other client once $k$ is well above $f$.
+Table~\ref{tab:A} reports the current all-mode $f=2$ sweep at $k=1,2,3,4,6$. At $k=1$ and $k=2$, holder acceptance was 0.0\% and 1.0\%, and concentrated recall was zero under Multi-Krum. FedAvg concentrated recall was 0.1589 and 0.8634. At $k=3$, acceptance was 57.7\%; concentrated recall was 0.9267 under FedAvg versus 0.5236 under Multi-Krum, a difference of $-0.4031$. At $k=4$ and $k=6$, both rules reached concentrated recall 0.9743 and the sweep had no $k=5$ result. Figure~\ref{fig:ksweep} also shows the $f=1$ and $f=3$ cells saved in the artifact.
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figs/fig_k_sweep.pdf}
-\caption{Protocol A (20 paired seeds, $f=2$, 10 clients). (a) Rare-class mean recall against the number of holders $k$, with 95\% confidence intervals of the mean. (b) Share of holder updates accepted by Multi-Krum, compared with the worst-case bound of Eq.~\eqref{eq:bound} and the chance level of 0.8.}
+\caption{Current all-mode concentrated-class recall sweep (20 paired seeds; $f=1,2,3$; 10 clients). The main-text table focuses on $f=2$.}
 \label{fig:ksweep}
 \end{figure*}
 
-Panel~(a) of Fig.~\ref{fig:ksweep} gives the recall. At $k=1$ and $k=2$ the recall of the two rules was close, and the paired differences were small. At $k=3$, Multi-Krum was lower by 0.137. At $k=5$ the two rules were equal again. The damage is not largest where acceptance is lowest. It is largest at $k=3=f+1$ among the values we tested.
+The current sweep shows a recall gap wherever FedAvg has learnable concentrated-class support. At $k=1$ the paired difference was $-0.1589$ (95\% CI $[-0.2918,-0.0260]$). At $k=2$ it was $-0.8634$ (95\% CI $[-0.9850,-0.7417]$). At $k=3$ it was $-0.4031$ (95\% CI $[-0.6591,-0.1472]$). At $k=4$ and $k=6$, the paired differences were zero. Thus this result is narrower than a general assertion that rare holders always suffer recall loss: the loss depends on holder count and class support.
 
 \begin{table}[t]
-\caption{Protocol A: rare-class recall (mean over 20 seeds) and holder acceptance. Difference is Multi-Krum minus FedAvg, paired by seed, with $t$-based 95\% interval. $a_{\max}$ is Eq.~\eqref{eq:bound}.}
+\caption{Current all-mode $f=2$ concentrated-recall sweep. Difference is Multi-Krum minus FedAvg, paired by seed. $a_{\min}$ is the worst-case lower bound in Eq.~\eqref{eq:bound}.}
 \label{tab:A}
 \footnotesize\setlength{\tabcolsep}{2pt}
 \centering
 \renewcommand{\arraystretch}{1.1}
 \begin{tabular}{|c|c|c|c|c|c|}
 \hline
-$k$ & FedAvg & Multi-Krum & Difference [95\% CI] & Accept. & $a_{\max}$ \\
+$k$ & FedAvg & Multi-Krum & Difference [95\% CI] & Accept. & $a_{\min}$ \\
 \hline
-1 & 0.230 & 0.227 & $-0.003$ [$-0.013$, $+0.008$] & 0.0\% & 0 \\
-2 & 0.245 & 0.236 & $-0.009$ [$-0.032$, $+0.014$] & 0.5\% & 0 \\
-3 & 0.396 & 0.258 & $-0.137$ [$-0.190$, $-0.085$] & 52.3\% & 33.3\% \\
-5 & 0.498 & 0.500 & $+0.001$ [$-0.017$, $+0.020$] & 81.8\% & 60.0\% \\
-\hline
-\end{tabular}
-\end{table}
-
-Two points limit how far this can be read. First, at $k=1$ and $k=2$ recall was low for both rules (about 0.23--0.25). A rule cannot lose much when it has little to lose. The intervals at $k=1,2$ include zero, but losses of up to 0.013 ($k=1$) and 0.032 ($k=2$) cannot be excluded. Second, the metric is diluted three times, as explained in Section~IV-C. The trimmed mean (0.233) and the median (0.236) also stayed at the same level as FedAvg at $k=1$.
-
-\subsection{Is rejection the cause?}
-At $k=1$ the holder was rejected in every round, so we ask whether rejection explains the recall level. Control~1 gave a recall of 0.2348 for FedAvg without two typical clients, against 0.2298 with all clients. The difference was $+0.0050$ (equivalence interval $-0.006$ to $+0.016$; TOST $p=1.0\times10^{-7}$ at the $\pm0.05$ margin). So removing data volume alone changes nothing at this scale. Control~2 forced the holder into Multi-Krum and gave 0.2297, against 0.2272 for natural Multi-Krum. Forcing inclusion therefore did not move recall in any useful way.
-
-We also computed the usual ``mediation ratio'' (share of the effect explained by rejection) and obtained 0.96. We do not interpret it. The total effect at $k=1$ is only 0.0026 and its interval includes zero, so the ratio has no stable meaning. In plain words, at $k=1$ we find that Multi-Krum rejects the holder, but we cannot show that rejection costs recall in this layout.
-
-\subsection{Does the layout matter? Protocol B}
-Protocol~B puts all rare classes only at the holders and makes the background uneven. Table~\ref{tab:B} and Fig.~\ref{fig:protocols} show the result. Here holder acceptance at $k=1$ was 40\%, not 0\%. This agrees with a simple reason: when the background clients are also different from each other, the holder is not the only outlier, so it is not always the one dropped. This explanation is a hypothesis; we did not test it.
-
-\begin{table}[t]
-\caption{Protocol B: rare-class recall, mean $\pm$ SD over 5 seeds. Difference is Multi-Krum minus FedAvg (unpaired, Welch 95\% interval).}
-\label{tab:B}
-\footnotesize\setlength{\tabcolsep}{2pt}
-\centering
-\renewcommand{\arraystretch}{1.1}
-\begin{tabular}{|c|c|c|c|c|}
-\hline
-$k$ & FedAvg & Multi-Krum & Difference [95\% CI] & Accept. \\
-\hline
-1 & $0.047\pm0.104$ & $0.003\pm0.007$ & $-0.044$ [$-0.173$, $+0.086$] & 40\% \\
-2 & $0.128\pm0.208$ & $0.140\pm0.152$ & $+0.012$ [$-0.258$, $+0.283$] & 70\% \\
-3 & $0.160\pm0.249$ & $0.276\pm0.251$ & $+0.117$ [$-0.248$, $+0.481$] & 80\% \\
-5 & $0.305\pm0.232$ & $0.536\pm0.113$ & $+0.230$ [$-0.054$, $+0.515$] & 84\% \\
+1 & 0.1589 & 0.0000 & $-0.1589$ [$-0.2918$, $-0.0260$] & 0.0\% & 0 \\
+2 & 0.8634 & 0.0000 & $-0.8634$ [$-0.9850$, $-0.7417$] & 1.0\% & 0 \\
+3 & 0.9267 & 0.5236 & $-0.4031$ [$-0.6591$, $-0.1472$] & 57.7\% & 33.3\% \\
+4 & 0.9743 & 0.9743 & $0.0000$ & 82.0\% & 50.0\% \\
+6 & 0.9743 & 0.9743 & $0.0000$ & 88.2\% & 66.7\% \\
 \hline
 \end{tabular}
 \end{table}
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{figs/fig_protocols.pdf}
-\caption{Difference in rare-class recall (Multi-Krum minus FedAvg) against $k$ for Protocol~A (paired, 20 seeds) and Protocol~B (unpaired, 5 seeds). Bars show 95\% intervals. The signs differ at $k=3$ and $k=5$, but the Protocol~B intervals are wide.}
-\label{fig:protocols}
-\end{figure}
-
-The sign at $k=3$ and $k=5$ is opposite to Protocol~A: Multi-Krum was higher than FedAvg in Protocol~B. All Protocol~B intervals include zero, and the largest gap ($k=5$, $p=0.094$) is not significant. We therefore do not claim a benefit of Multi-Krum in this layout. The safe reading is narrower. The cost seen in Protocol~A at $k=3$ does not carry over to a layout with uneven background clients. Because recall is very low at $k=1$ for both rules, a floor effect also hides any loss there. The $k=1$ result of Yahya (0\% recall under Multi-Krum, 70.4\% under FedAvg) is a larger effect than ours \cite{yahya2026}. The two studies use different data, class definitions and models, so we cannot say why they differ. Our Protocol~B value for Multi-Krum at $k=1$ (0.003) is also near zero.
-
-\subsection{What robustness buys: Protocol C}
-Robust rules are used to stop poisoning, so we measure the other side of the trade. Table~\ref{tab:C} and Fig.~\ref{fig:poison} show five aggregators, without and with trigger-backdoor poisoning by 2 of 10 clients.
+Table~\ref{tab:secondary} reports complementary outcomes so the primary class-1 result is not read as the whole model-quality story. At $k=2$, the loss also appears in three-class mean recall and Macro-F1, while accuracy changes less. These are descriptive seed means; the paired seed-level values are included in the saved result and analysis files.
 
 \begin{table*}[t]
-\caption{Protocol C (real NetFlow data, 5 seeds, mean). Attack columns use trigger-backdoor poisoning by 2 of 10 clients. ``Atyp. kept'' is the share of atypical clients accepted. SDs and paired intervals are in the text.}
+\caption{Complementary $f=2$ outcomes across 20 paired seeds. Values are means; use the saved analysis output for seed-level intervals.}
+\label{tab:secondary}
+\footnotesize
+\centering
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{|c|cc|cc|cc|}
+\hline
+$k$ & \multicolumn{2}{c|}{Three-class mean recall} & \multicolumn{2}{c|}{Macro-F1} & \multicolumn{2}{c|}{Accuracy} \\
+\cline{2-7}
+ & FedAvg & Multi-Krum & FedAvg & Multi-Krum & FedAvg & Multi-Krum \\
+\hline
+1 & 0.1717 & 0.1264 & 0.4455 & 0.4283 & 0.6714 & 0.6670 \\
+2 & 0.4077 & 0.1120 & 0.5215 & 0.4255 & 0.6897 & 0.6692 \\
+3 & 0.4111 & 0.2943 & 0.5154 & 0.4826 & 0.6876 & 0.6783 \\
+4 & 0.4327 & 0.4427 & 0.5247 & 0.5213 & 0.6946 & 0.6930 \\
+6 & 0.4377 & 0.4312 & 0.5238 & 0.5231 & 0.6924 & 0.6931 \\
+\hline
+\end{tabular}
+\end{table*}
+
+\emph{Longer-training boundary.} The committed 10,000-flow/30-round boundary run does not reproduce a recall gap at the lowest holder counts. At $k=1$ and $k=2$, both FedAvg and Multi-Krum had zero concentrated recall. At $k=3$, FedAvg was 0.049487 and Multi-Krum was zero; at $k=5$, both rules reached 0.990548 and converged. This separate longer-training check has 20 seeds in \texttt{results/review\_experiments\_all.json}; it should not be pooled with the 2,500-flow/20-seed all-mode sweep.
+
+\subsection{Is rejection the cause?}
+At $k=1$, $k=2$, and $k=3$ with $f=2$, the current controls test whether exclusion explains the concentrated recall loss. Dropping $f$ typical clients from FedAvg gave concentrated recall 0.5113, 0.9267, and 0.9743 versus FedAvg full values 0.1589, 0.8634, and 0.9267. Thus the placebo does not reproduce the Multi-Krum exclusion pattern and is not a neutral control in this setup. Holder-dropped-from-FedAvg arm values were 0.0, 0.0, and 0.0. Forced inclusion raised concentrated recall to 0.4119, 0.9743, and 0.9743. These controls support a holder-support attribution at $k=2,3$, but do not establish a general causal mechanism.
+
+\subsection{Does the layout matter?}
+
+\emph{Paired layout boundary.} The current layout file compares the same 20 seeds at $f=2,k=3$. Changing the background from IID to Dirichlet($0.3$) changed concentrated recall by $+0.2531$ (variant minus IID), with a paired 95\% interval $[-0.0589,+0.5652]$ and sign-flip $p=0.1006$; this change is not significant. Concentrating all three rare classes instead of only class 1 was poor: concentrated recall fell from 0.5236 to 0.0333, a paired change of $-0.4903$ for three-class minus one-class layout (95\% CI $[-0.7024,-0.2782]$, sign-flip $p=0.0007$). This is a concentration-layout failure, not evidence that a robust rule should retain all rare traffic.
+
+\subsection{Simulated poisoning trade-off}
+Robust rules are used to stop poisoning, so we measure the other side of the trade. Table~\ref{tab:C} and Fig.~\ref{fig:poison} show four current aggregators under trigger-backdoor poisoning by 2 of 10 clients.
+
+\begin{table*}[t]
+\caption{Current simulated poisoning comparison in \texttt{results/review\_experiments\_all.json} (NF-ToN-IoT-V2 flows, 20 seeds). The poison updates are simulated; ``Backdoor'' is the poisoning condition, not a claim of a real incident. Concentrated recall and ASR are means.}
 \label{tab:C}
 \centering
 \renewcommand{\arraystretch}{1.1}
-\begin{tabular}{|l|c|c|c|c|c|c|}
+\begin{tabular}{|l|c|c|c|c|}
 \hline
- & \multicolumn{2}{c|}{\textbf{No attack}} & \multicolumn{4}{c|}{\textbf{Trigger-backdoor poisoning}} \\
+\textbf{Aggregator} & Macro-F1 & Three-class recall & Concentrated recall & ASR \\
 \hline
-\textbf{Aggregator} & Macro-F1 & Rare recall & Macro-F1 & Rare recall & ASR & Atyp. kept \\
-\hline
-FedAvg & 0.451 & 0.179 & 0.457 & 0.209 & 0.990 & 1.00 \\
-Multi-Krum & 0.478 & 0.218 & 0.458 & 0.326 & 0.372 & 0.75 \\
-Trimmed mean & 0.439 & 0.074 & 0.404 & 0.017 & 0.997 & 1.00 \\
-FLTrust & 0.435 & 0.361 & 0.423 & 0.403 & 0.620 & 0.88 \\
-CR-SAC (earlier candidate) & 0.421 & 0.066 & 0.431 & 0.085 & 0.937 & 0.96 \\
+FedAvg & 0.436 & 0.375 & 0.9743 & 0.9066 \\
+Multi-Krum & 0.440 & 0.417 & 0.9743 & 0.3533 \\
+Trimmed mean & 0.469 & 0.415 & 0.9743 & 0.9821 \\
+FLTrust & 0.463 & 0.500 & 0.9743 & 0.7949 \\
 \hline
 \end{tabular}
 \end{table*}
@@ -293,29 +280,29 @@ CR-SAC (earlier candidate) & 0.421 & 0.066 & 0.431 & 0.085 & 0.937 & 0.96 \\
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figs/fig_poison.pdf}
-\caption{Protocol C under trigger-backdoor poisoning (5 seeds): attack success rate against rare-class recall. Bars show $\pm1$ SD over seeds. The best position is the upper left (low ASR, high recall).}
+\caption{Simulated trigger-backdoor poisoning (20 seeds): faint points show individual seeds; large markers show means with $\pm1$ standard deviation. The best position is the upper left (low ASR, high recall).}
 \label{fig:poison}
 \end{figure}
 
-FedAvg was fully backdoored (ASR 0.990). Multi-Krum cut ASR to 0.372; the paired difference was $-0.618$ (95\% CI $-0.983$ to $-0.253$). Its rare-class recall under attack was not lower than FedAvg's: the paired difference was $+0.116$ (CI $-0.043$ to $+0.275$). ASR varied a lot between seeds (SD 0.295). Trimmed mean did not stop the backdoor (ASR 0.997) and had the lowest rare recall under attack (0.017; paired difference to FedAvg $-0.193$, CI $-0.400$ to $+0.014$). FLTrust cut ASR to 0.620 (paired difference $-0.371$, CI $-0.836$ to $+0.095$) and had the highest rare recall (0.403). In the no-attack runs FLTrust accepted only 68\% of atypical clients, while Multi-Krum accepted all of them. With only 5 seeds, among the ASR and recall comparisons only the Multi-Krum ASR gain has an interval that excludes zero. All Macro-F1 values were between 0.40 and 0.48, so the models are under-trained, and Macro-F1 differences of this size should not be read as real.
+FedAvg had mean ASR 0.9066 in the current 20-seed run. Multi-Krum cut ASR to 0.3533, a paired difference of $-0.5532$ (95\% CI $[-0.7619,-0.3446]$), while concentrated recall remained 0.9743 for both rules. The paired concentrated-recall difference was zero. Its three-class mean recall was 0.4165 under poison versus 0.3750 for FedAvg. Trimmed mean had ASR 0.9821 and three-class mean recall 0.4152. FLTrust had ASR 0.7949 and the highest three-class mean recall (0.5001). Here every client is a class-1 holder ($k=10$), so holder acceptance is not a measure of which clients were malicious. The poisoning and update manipulation are simulated. These results do not establish a general defense ranking.
 
-Two earlier candidate defenses from our project, a class-aware gate and CR-SAC, did not beat Multi-Krum in matched tests. In this table CR-SAC had an ASR of 0.937. We report them as negative results and do not propose them as methods.
+An earlier, separate archival poisoning table reported ASRs near 0.990 for FedAvg and 0.372 for Multi-Krum with a different protocol and different rare-recall metric. It is retained as historical work, not merged into the current values above. Earlier project candidates, including CR-SAC, are also archival negative comparisons and are not presented as current or proposed methods.
 
 \subsection{Summary of findings}
-Four findings follow. Multi-Krum silences the holder when $k\le f$ in the clean layout (Table~\ref{tab:A}). That silence did not produce a detectable recall loss at $k=1,2$ against a floor, and the placebo shows that lost data volume is not the explanation. A recall loss did appear at $k=3$. And the effect did not carry over to a layout with uneven background clients. Under poisoning, Multi-Krum gave the best ASR reduction without a visible recall cost.
+Four findings follow. In the 20-seed, 2,500-flow $f=2$ sweep, Multi-Krum strongly reduced holder acceptance at $k=1,2,3$. Concentrated-recall losses were $-0.1589$, $-0.8634$, and $-0.4031$. At $k=4,6$ recall converged; the primary $f=2$ sweep has no $k=5$ result. The longer 10,000-flow/30-round boundary showed no comparable $k=1,2$ gap and convergence at $k=5$, the paired Dirichlet layout change was not significant, and three-class concentration was poor. Under 20-seed simulated poisoning, Multi-Krum reduced ASR, but this result does not establish a general defense ranking.
 
 %==========================================================
 \section{Discussion and Threats to Validity}
 %==========================================================
 \subsection{What the results mean}
-The simple support-counting idea says that holders are lost when $k\le f$. We confirm the first half: acceptance is near zero at $k=1,2$. But the second half, that recall then falls, fails in our data. The largest loss is at $k=f+1$. One possible reason is that a lone holder has few samples of the rare class, so even FedAvg learns little from it. At $k=3$ the rare class is learned well by FedAvg (0.396), and Multi-Krum's partial rejection of the three holders leaves it with a noisier share of that signal. This explanation fits the numbers but is untested. A sweep over more values of $k$ and of $f$ would test it.
+The support-counting idea suggests that holders are at risk when $k\le f$. In the current $f=2$ sweep, acceptance was near zero at $k=1,2$, and recall loss was visible at $k=1,2,3$. The loss was largest at $k=2$ in this particular sweep, not an invariant theorem. Longer training changed the boundary, and the Dirichlet layout change was not significant. The controls do not establish general mediation, and a broader study of $k$, $f$, and data layouts is needed.
 
-For practice, the result suggests two rules. First, do not read low holder acceptance as proof of lost detection; measure recall on the rare class with a control. Second, check the robust rule on a layout like the real deployment, because the Protocol~B result shows that the answer can change with the layout.
+For practice, the result suggests two rules. First, do not read low holder acceptance as proof of lost detection; measure recall on the rare class with a control. Second, check the robust rule on a layout like the real deployment, because the current layout boundary shows that performance can change and must be measured.
 
 \subsection{Limits}
-The study has several limits. First, NF-ToN-IoT-V2 is not 6G traffic. It has no radio-layer, slicing or edge-compute features, so the findings apply to the aggregator logic on flow features and not to a 6G deployment. Second, the class floors make rare classes more common than in real traffic, so real rare-attack recall may be lower. Third, the models are small, run for 5 rounds and under-fit (Macro-F1 about 0.45), and results may change with longer training. Fourth, in Protocol~A only one of the three rare classes reacts to the holders. We report the metric as designed, but a class-specific recall would be a cleaner test.
+The study has several limits. First, NF-ToN-IoT-V2 is not 6G traffic. It has no radio-layer, slicing or edge-compute features, so the findings apply to the aggregator logic on flow features and not to a 6G deployment. Second, the class floors make rare classes more common than in real traffic, so real rare-attack recall may be lower. Third, the models are small, the primary runs use 5 rounds and have modest Macro-F1 (about 0.45--0.52), and results may change with longer training. Fourth, the primary evaluation concentrates one of the three rare classes. Its 8--21 positive test rows per seed also make recall estimates coarse; additional test data and class-specific uncertainty estimates are needed.
 
-Fifth, Protocols~B and~C use only 5 seeds, which gives wide intervals, and Protocol~B has no pairing. We make only weak claims from them. Sixth, the sampler version is not recorded in the saved results, and the protocols differ in several settings at once (Table~\ref{tab:protocols}). The difference between Protocols~A and~B is therefore not a clean single-factor test. Seventh, we study one trigger attack and one value of $f$. Adaptive attackers \cite{fang2020} and larger federations may behave differently. Last, hardware was not recorded, so we cannot give instrument-level details beyond the software settings above.
+Fifth, all current experiment blocks use 20 paired seeds, but seeds do not replace replication across datasets or independent implementations. Older defense and protocol artifacts remain archival and are not used for current conclusions. Sixth, the current artifact records the sampler version and dataset hash, but independent reproduction still requires acquiring the matching source data; older artifacts may lack this provenance. The layout and concentration comparisons do not isolate every training or partition variable. Seventh, poisoning covers one simulated trigger at $f=2$; adaptive attackers \cite{fang2020} and larger federations may behave differently. The related-work comparison is selective, so novelty claims require a fuller prior-art search. The recorded CPU and software environment improve auditability but do not substitute for replication on other hardware.
 
 \subsection{Ethical and security note}
 The study uses a public dataset, and the attack code only creates poisoned training rows inside a simulation.
@@ -323,7 +310,7 @@ The study uses a public dataset, and the attack code only creates poisoned train
 %==========================================================
 \section{Conclusion}
 %==========================================================
-We asked when a Byzantine-robust aggregator silences clients that hold rare attack traffic, and whether the silence costs detection. In a controlled study on real NetFlow data, Multi-Krum with $f=2$ accepted a lone or paired holder in at most 0.5\% of rounds. Rare-class recall still did not drop at $k=1,2$, where it was already low. It dropped by 0.137 at $k=3$, and the effect disappeared at $k=5$ and in a second layout. A placebo control showed that data volume alone is not the cause. Under real-data poisoning, Multi-Krum cut attack success from 0.990 to 0.372 without a visible recall cost. These results do not support a blanket warning against robust rules for rare attacks, and they do not support blanket trust either. The cost depends on the number of holders, the attacker budget and the data layout. Next steps are a class-specific recall metric, a denser sweep of $k$ and $f$, longer training, and tests on data from a 6G testbed.
+We asked when a Byzantine-robust aggregator silences clients that hold rare attack traffic, and whether the silence costs detection. In the narrow 20-seed, 2,500-flow $f=2$ sweep, Multi-Krum accepted 0.0\%, 1.0\%, and 57.7\% of holders at $k=1,2,3$, with concentrated-recall differences of $-0.1589$, $-0.8634$, and $-0.4031$. Recall converged at $k=4,6$; the primary $f=2$ sweep has no $k=5$ result. The 10,000-flow/30-round boundary had no comparable $k=1,2$ recall gap and converged at $k=5$, while the 20-seed Dirichlet change was not significant. Three-class concentration performed poorly. In the 20-seed simulated trigger-poisoning run, Multi-Krum reduced ASR from 0.9066 to 0.3533, with concentrated recall 0.9743 for both rules. This is controlled attribution and a simulated poisoning trade-off, not a new 6G deployment claim or a new defense. It does not support blanket trust or blanket warning for robust aggregation; protocol, holder count and layout matter.
 
 \section*{Data and Code Availability}
 Code, saved results and the re-analysis script are at github.com/shounak-max/6giotsecurity. The full NF-ToN-IoT-V2 data are public \cite{sarhan2020}; our sampled subsets are not included.

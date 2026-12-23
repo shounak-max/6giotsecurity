@@ -9,6 +9,7 @@ from fl_ids.attacks import BaseAttack, DDoSPoisoningAttack, MQTTPoisoningAttack
 from fl_ids.attacks.ddos import DDoSPoisoningAttack as DirectDDoS
 from fl_ids.attacks.mqtt import MQTTPoisoningAttack as DirectMQTT
 from fl_ids.data.synthetic_6g import CLASS_NAMES_6G, generate_6g_iot_netflow
+from fl_ids.federation import FederatedClient, FederatedServer
 
 
 def _make_mock_weights(seed: int = 7):
@@ -155,6 +156,52 @@ def test_poison_data_fallback_when_source_classes_absent_and_edge_cases():
         DDoSPoisoningAttack(poison_rate=1.5)
     with pytest.raises(ValueError):
         MQTTPoisoningAttack(boost_factor=-0.1)
+
+
+@pytest.mark.parametrize("attack_class", [DDoSPoisoningAttack, MQTTPoisoningAttack])
+def test_attack_rejects_malformed_or_nonfinite_data(attack_class):
+    X = np.zeros((4, 3), dtype=np.float32)
+    y = np.array([1, 1, 0, 0], dtype=np.int64)
+    attack = attack_class(trigger_features=[0], poison_rate=0.5)
+
+    for bad_magnitude in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="trigger_magnitude"):
+            attack_class(trigger_magnitude=bad_magnitude)
+    with pytest.raises(ValueError):
+        attack_class(boost_factor=float("inf"))
+    with pytest.raises(ValueError, match="same number"):
+        attack.poison_data(X, y[:2], client_id=0)
+    with pytest.raises(ValueError, match="1D label"):
+        attack.poison_data(X, y.reshape(2, 2), client_id=0)
+    with pytest.raises(ValueError, match="finite"):
+        attack.poison_data(np.full_like(X, np.nan), y, client_id=0)
+
+
+@pytest.mark.parametrize("attack_class, source_class", [
+    (DDoSPoisoningAttack, 1),
+    (MQTTPoisoningAttack, 7),
+])
+def test_client_rebuilds_round_scheduled_poison_data(attack_class, source_class):
+    # More eligible rows than the poison budget makes the deterministic
+    # round-indexed selection observable. It must be regenerated from clean
+    # client data rather than frozen at construction.
+    X = np.arange(20 * 3, dtype=np.float32).reshape(20, 3)
+    y = np.array([source_class] * 16 + [0] * 4, dtype=np.int64)
+    attack = attack_class(trigger_features=[0], poison_rate=0.5, seed=11)
+    client = FederatedClient(
+        client_id=0, X_train=X, y_train=y, attack=attack,
+        batch_size=32, local_epochs=1, num_classes=10,
+    )
+    server = FederatedServer(input_dim=3, num_classes=10)
+
+    client.train(server.global_weights, round_idx=0)
+    poisoned_round_0 = client.y_train.copy()
+    client.train(server.global_weights, round_idx=3)
+    poisoned_round_3 = client.y_train.copy()
+
+    assert attack.current_round == 3
+    assert not np.array_equal(poisoned_round_0, poisoned_round_3)
+    assert np.array_equal(client._clean_y_train, y)
 
 
 def test_poison_update_boost_and_non_float_buffer_preservation():

@@ -1,31 +1,28 @@
 # Evidence Work Changelog
 
-## Code changes
+## Current evidence and paper alignment
 
-- Added `fl_ids/utils/provenance.py` with git hash, sampler version, runtime versions, CPU, core count, RAM, OS, dataset SHA-256 and seeds.
-- Added `fl_ids/utils/metrics.py::compute_concentrated_class_recall`.
-- Tightened `MultiKrum` in `fl_ids/defense/distance_filters.py`: rejects `n < 2f+3`, validates `f >= 0`, and defaults to exactly `n-f` kept updates.
-- Added per-round accepted atypical-holder IDs/counts to simulator telemetry.
-- Corrected forced inclusion to pin all available holders while keeping exactly `n-f` accepted updates.
-- Added resumable experiment modes: sweep, controls, layout, longer, and poisoning.
-- Added holder-dropped-from-FedAvg and random-typical placebo arms.
-- Added per-seed test-positive/support counts, per-round kept-holder lower-bound telemetry, and class-ID-selectable concentrated recall.
-- Added paired sign-flip randomization and explicit zero-variance ceiling flags to analysis.
-- Added `scripts/run_review_experiments.py` for the f/k sweep, placebo and forced-inclusion controls, paired layout variants, longer training, and tightened poisoning.
-- Replaced the paper analysis script with per-seed t intervals, paired bootstrap intervals, Holm correction, and 0.05 TOST.
-- Replaced the paper figure script with color-blind-safe evidence figures.
-- Added `Makefile` and `scripts/README.md` reproduction commands.
+- Completed the 20-seed all-mode real-data run in `results/review_experiments_all.json` (seeds 3001--3020; source commit `5305fda`).
+- Recorded sampler version, dataset SHA-256, software versions, operating system, CPU model, logical cores, RAM, and seed list with the result.
+- Regenerated `paper/analysis_out_all.json` and the evidence figures from the saved result file.
+- Corrected the holder-acceptance expression: `(k-f)/k` is a worst-case lower bound, not an upper bound.
+- Aligned the manuscript's methods and tables with the current 2,500-flow/5-round, 10,000-flow/30-round, layout, and simulated-poisoning configurations.
+- Distinguished concentrated class-1 recall from three-class mean recall, reported the class-1 test-support range, and added complementary Macro-F1 and accuracy results.
+- Removed an unsupported parity-check result from the current-results section and clarified that the deterministic placebo removes the first typical client IDs.
+- Updated the poisoning figure to show individual seed values and mean +/- standard deviation without overlapping arm annotations.
 
-## Cleanup findings
+## Earlier engineering changes
 
-- The existing test suite passed 111 tests before changes.
-- The old availability-MultiKrum rows were identical to FedAvg because `dos_availability` has no attack object, so the runner passed `malicious_ids=[]` and therefore `f=0` to Multi-Krum. This is a protocol bug in the old runner configuration, not evidence of a changed update-selection algorithm.
-- The old result files were not modified.
-- No repository file named `paper/` existed before the uploaded archive; the archive was extracted to `paper/`.
-- `main.tex` was not edited.
+- Added provenance utilities and per-round accepted-holder telemetry.
+- Added seed-level concentrated-class recall, paired inference, bootstrap intervals, Holm correction, and zero-variance handling to the paper analysis workflow.
+- Added holder-dropped-from-FedAvg, forced-inclusion, placebo, layout, longer-training, and simulated-poisoning experiment arms.
+- Made the Makefile interpreter configurable and documented cross-platform dataset/setup/analysis commands in `scripts/README.md`.
+- Updated the CR-SAC behavior and dataset cache identity; focused tests cover the changed behavior.
 
-## Still open
+## Remaining limitations
 
-- The complete 20-seed matrix was stopped after 68 minutes before final JSON output. It remains blocked by runtime; no partial or fabricated evidence was produced.
-- A 2-seed sweep smoke completed and saved `results/review_experiment_smoke_20261221.json`; it is pipeline validation only, not a reviewer result.
-- Paper reference verification is in progress; 2026 entries found by arXiv or Crossref were updated with full authors and/or DOI where available.
+- The NF-ToN-IoT-V2 source dataset is not bundled. Independent reruns require obtaining the matching file and checking its recorded SHA-256.
+- Each primary test split has only 8--21 positives for the focused class; broader test support and additional datasets/classes are needed.
+- The main research claim remains narrow: one dataset, a short IID primary sweep, a limited layout boundary, and one simulated trigger setup.
+- Energy/latency values from the repository's profiler are modeled estimates, not device measurements.
+- The related-work comparison is selective; a source-verified comprehensive prior-art search is still needed before making a strong novelty claim.

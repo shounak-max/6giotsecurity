@@ -33,6 +33,18 @@ class DirichletPartitioner:
         self.alpha = alpha
         self.min_samples_per_client = min_samples_per_client
         self.random_state = random_state
+        if not isinstance(num_clients, (int, np.integer)) or int(num_clients) < 1:
+            raise ValueError("num_clients must be a positive integer")
+        if not np.isfinite(alpha) or float(alpha) <= 0.0:
+            raise ValueError("alpha must be finite and positive")
+        if (
+            not isinstance(min_samples_per_client, (int, np.integer))
+            or int(min_samples_per_client) < 0
+        ):
+            raise ValueError("min_samples_per_client must be a non-negative integer")
+        self.num_clients = int(num_clients)
+        self.alpha = float(alpha)
+        self.min_samples_per_client = int(min_samples_per_client)
 
     def partition(
         self,
@@ -52,6 +64,14 @@ class DirichletPartitioner:
         """
         rng = np.random.RandomState(self.random_state)
         n_samples = len(y)
+        if np.asarray(y).ndim != 1:
+            raise ValueError("y must be a one-dimensional label array")
+        minimum_required = self.num_clients * self.min_samples_per_client
+        if n_samples < minimum_required:
+            raise ValueError(
+                "cannot satisfy min_samples_per_client: "
+                f"need at least {minimum_required} samples for {self.num_clients} clients, got {n_samples}"
+            )
         classes, class_counts = np.unique(y, return_counts=True)
         n_classes = len(classes)
 
@@ -83,6 +103,26 @@ class DirichletPartitioner:
             split_indices = np.split(idx_c, np.cumsum(counts)[:-1])
             for i in range(self.num_clients):
                 client_indices[i].extend(split_indices[i].tolist())
+
+        # Per-class Dirichlet draws can leave clients empty even when enough
+        # data exist. Rebalance only the excess above the documented floor,
+        # retaining all samples and deterministic behavior for a fixed seed.
+        while True:
+            recipient = next(
+                (
+                    cid
+                    for cid in range(self.num_clients)
+                    if len(client_indices[cid]) < self.min_samples_per_client
+                ),
+                None,
+            )
+            if recipient is None:
+                break
+            donor = max(range(self.num_clients), key=lambda cid: len(client_indices[cid]))
+            if len(client_indices[donor]) <= self.min_samples_per_client:
+                raise RuntimeError("partition rebalance could not satisfy minimum client size")
+            sample_position = int(rng.randint(len(client_indices[donor])))
+            client_indices[recipient].append(client_indices[donor].pop(sample_position))
 
         # Convert to numpy arrays and shuffle
         final_client_dict: Dict[int, np.ndarray] = {}
@@ -127,6 +167,7 @@ class DirichletPartitioner:
             "num_clients": self.num_clients,
             "alpha": self.alpha,
             "client_sample_counts": {i: len(v) for i, v in final_client_dict.items()},
+            "min_samples_per_client": self.min_samples_per_client,
             "client_class_matrix": client_class_matrix.tolist(),
             "atypical_clients": atypical_clients,
             "total_samples_allocated": sum(len(v) for v in final_client_dict.values()),

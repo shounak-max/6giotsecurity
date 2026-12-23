@@ -5,8 +5,8 @@
 - NO hardcoded literals or typed-in tables.
 - Every arm (FedAvg, Multi-Krum f=0, k-sweep k in {1,2,3,5}, Placebo Drop, Forced-Inclusion,
   and Secondary Aggregators: Trimmed Mean & Median) is executed live on PyTorch.
-- All statistical tests (Paired 95% CIs, TOST Equivalence, Binomial Acceptance, Mediation Ratio)
-  are computed dynamically on the collected per-seed arrays.
+- Statistical tests (Paired 95% CIs, TOST Equivalence, seed-level holder-acceptance test,
+  Mediation Ratio) are computed dynamically on the collected per-seed arrays.
 """
 
 import os
@@ -233,6 +233,30 @@ def compute_tost_equivalence(x, y, margin=0.05):
     return mean_diff, p_tost, ci
 
 
+def compute_seed_level_acceptance_pvalue(seed_acceptance_rates, null_rate=0.8):
+    """
+    One-sided one-sample t-test on per-seed holder-acceptance means.
+
+    Rounds and holders within a seed are repeated observations, not independent
+    trials. Each seed therefore contributes one rate to the inferential test.
+    """
+    rates = np.asarray(seed_acceptance_rates, dtype=float)
+    if rates.ndim != 1 or len(rates) < 2:
+        raise ValueError("At least two one-dimensional seed-level rates are required")
+    if not np.all(np.isfinite(rates)):
+        raise ValueError("Seed-level acceptance rates must be finite")
+    if np.any((rates < 0) | (rates > 1)):
+        raise ValueError("Seed-level acceptance rates must be between 0 and 1")
+    if not 0 <= null_rate <= 1:
+        raise ValueError("null_rate must be between 0 and 1")
+    if np.all(rates == rates[0]):
+        # A t statistic is undefined when the observed seed-level variance is 0.
+        return None
+
+    test = stats.ttest_1samp(rates, popmean=null_rate, alternative="less")
+    return float(test.pvalue)
+
+
 def run_benchmark():
     print("=" * 90)
     print("CONFIRMATORY BENCHMARK: 20 FRESH SEEDS (2001-2020) -- 100% DYNAMIC COMPUTATION")
@@ -305,11 +329,9 @@ def run_benchmark():
         se_p_diff = float(np.std(paired_diff, ddof=1) / np.sqrt(len(SEEDS)))
         ci_paired = [float(mean_p_diff - 1.96 * se_p_diff), float(mean_p_diff + 1.96 * se_p_diff)]
         
-        # Binomial test against 80% typical acceptance chance
-        # Total trials = 20 seeds * 5 rounds * k holders
-        total_holder_rounds = len(SEEDS) * NUM_ROUNDS * k
-        accepted_holder_rounds = int(round(np.mean(k_mk_accs) * total_holder_rounds))
-        binom_res = stats.binomtest(accepted_holder_rounds, total_holder_rounds, p=0.8, alternative='less')
+        # Test across seed-level means; rounds and holders within a seed are
+        # repeated observations and must not inflate the inferential sample size.
+        seed_acceptance_pvalue = compute_seed_level_acceptance_pvalue(k_mk_accs)
 
         results["k_sweep"][str(k)] = {
             "fedavg_recall_mean": float(np.mean(k_fed_recs)),
@@ -319,9 +341,22 @@ def run_benchmark():
             "paired_diff_mean": mean_p_diff,
             "paired_diff_ci": ci_paired,
             "holder_acc_mean": float(np.mean(k_mk_accs)),
-            "binom_pvalue": float(binom_res.pvalue),
+            "binom_pvalue": None,  # Deprecated; retained for output-schema compatibility.
+            "seed_level_pvalue": seed_acceptance_pvalue,
+            "seed_count": len(k_mk_accs),
         }
-        print(f"  k={k}: MK Recall = {np.mean(k_mk_recs):.4f} | FedAvg = {np.mean(k_fed_recs):.4f} | Diff = {mean_p_diff:+.4f} (95% CI {ci_paired}) | Acc = {np.mean(k_mk_accs)*100:.1f}%")
+        seed_pvalue_text = (
+            f"{seed_acceptance_pvalue:.4g}"
+            if seed_acceptance_pvalue is not None
+            else "unavailable (zero seed-level variance)"
+        )
+        print(
+            f"  k={k}: MK Recall = {np.mean(k_mk_recs):.4f} | "
+            f"FedAvg = {np.mean(k_fed_recs):.4f} | Diff = {mean_p_diff:+.4f} "
+            f"(95% CI {ci_paired}) | Holder acceptance (descriptive) = "
+            f"{np.mean(k_mk_accs)*100:.1f}% | Seed-level lower-tail t-test "
+            f"for mean <80% (n={len(k_mk_accs)} seeds): p={seed_pvalue_text}"
+        )
 
     # -------------------------------------------------------------
     # 3. Secondary Aggregators (Median & Trimmed Mean at k=1)

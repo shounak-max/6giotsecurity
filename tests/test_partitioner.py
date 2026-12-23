@@ -46,3 +46,20 @@ def test_atypical_client_tracking():
     for cid in atypical:
         has_rare = any(matrix[cid, rc] > 0 for rc in RARE_CLASSES)
         assert has_rare
+
+
+def test_minimum_client_size_is_enforced_or_fails_when_impossible():
+    labels = np.repeat([0, 1], 10)
+    partitioner = DirichletPartitioner(
+        num_clients=10, alpha=0.01, min_samples_per_client=2, random_state=3
+    )
+    clients, metadata = partitioner.partition(labels)
+
+    assert min(len(indices) for indices in clients.values()) >= 2
+    assert metadata["min_samples_per_client"] == 2
+
+    impossible = DirichletPartitioner(
+        num_clients=10, alpha=0.3, min_samples_per_client=3, random_state=3
+    )
+    with pytest.raises(ValueError, match="cannot satisfy"):
+        impossible.partition(labels)

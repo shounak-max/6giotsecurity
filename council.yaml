@@ -1,0 +1,58 @@
+version: "1.0"
+
+runtime:
+  type: mock_cli
+  binary: ""
+  model: mock
+  flags: []
+  invocation_pattern: stdin
+  timeout_seconds: 30
+
+deliberators:
+  - id: skeptic
+    prompt: C:\Users\shoun\AppData\Roaming\Code\agentPlugins\file-c-3A-Users-shoun-vscode-agent-plugins-github-com-Avyayalaya-agent-council-ref-v0-1-3\1a0d49b1f41\prompts\skeptic.md
+    weight: 1.0
+  - id: voice_identity
+    prompt: C:\Users\shoun\AppData\Roaming\Code\agentPlugins\file-c-3A-Users-shoun-vscode-agent-plugins-github-com-Avyayalaya-agent-council-ref-v0-1-3\1a0d49b1f41\prompts\voice_identity.md
+    weight: 1.0
+    context_refs:
+      - C:\Users\shoun\AppData\Roaming\Code\agentPlugins\file-c-3A-Users-shoun-vscode-agent-plugins-github-com-Avyayalaya-agent-council-ref-v0-1-3\1a0d49b1f41\examples\voice_recipe.example.md
+      - C:\Users\shoun\AppData\Roaming\Code\agentPlugins\file-c-3A-Users-shoun-vscode-agent-plugins-github-com-Avyayalaya-agent-council-ref-v0-1-3\1a0d49b1f41\examples\persona_dna.example.json
+  - id: evidence
+    prompt: C:\Users\shoun\AppData\Roaming\Code\agentPlugins\file-c-3A-Users-shoun-vscode-agent-plugins-github-com-Avyayalaya-agent-council-ref-v0-1-3\1a0d49b1f41\prompts\evidence.md
+    weight: 1.0
+  - id: strategy
+    prompt: C:\Users\shoun\AppData\Roaming\Code\agentPlugins\file-c-3A-Users-shoun-vscode-agent-plugins-github-com-Avyayalaya-agent-council-ref-v0-1-3\1a0d49b1f41\prompts\strategy.md
+    weight: 1.0
+    context_refs:
+      - C:\Users\shoun\AppData\Roaming\Code\agentPlugins\file-c-3A-Users-shoun-vscode-agent-plugins-github-com-Avyayalaya-agent-council-ref-v0-1-3\1a0d49b1f41\examples\life_goals.example.md
+
+adjudicator:
+  prompt: C:\Users\shoun\AppData\Roaming\Code\agentPlugins\file-c-3A-Users-shoun-vscode-agent-plugins-github-com-Avyayalaya-agent-council-ref-v0-1-3\1a0d49b1f41\prompts\adjudicator.md
+  verdict_policy:
+    ship_min_score: 3
+    soft_block_score: 1
+    hold_block_count: 3
+
+protocol:
+  rounds: 2
+  cross_read: true
+  fail_fast_on_runtime_error: false
+  min_deliberators_for_verdict: 3
+
+tier_classifier:
+  type: rules
+  default_tier: 2
+
+tier_rules:
+  tier_1:
+    repository_readme:
+      - "**/README.md"
+    scripts_readme:
+      - "**/scripts/README.md"
+
+logging:
+  log_path: ./council_log.jsonl
+  archive_dir: ./council_archive
+  log_format: rule_35_v2
+  redact_patterns: []

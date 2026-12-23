@@ -101,9 +101,19 @@ def main() -> None:
         ks = sorted(kmap, key=int)
         x = np.asarray([int(k) for k in ks], dtype=float)
         acc = [kmap[k]["holder_acceptance"] for k in ks]
-        floor = [kmap[k]["worst_case_acceptance_line"] for k in ks]
+        floor = [
+            (
+                kmap[k]["worst_case_minimum_acceptance"]
+                if "worst_case_minimum_acceptance" in kmap[k]
+                else kmap[k]["worst_case_acceptance_line"]
+            )
+            for k in ks
+        ]
         chance = [kmap[k]["chance_acceptance_line"] for k in ks]
-        ax.plot(x, floor, "--", color=GREY, marker="^", ms=4, lw=1, label="Worst-case line")
+        ax.plot(
+            x, floor, "--", color=GREY, marker="^", ms=4, lw=1,
+            label="Worst-case lower bound",
+        )
         ax.plot(x, chance, ":", color=GREEN, marker="x", ms=4, lw=1, label="Chance line")
         ax.errorbar(
             x,
@@ -189,26 +199,29 @@ def main() -> None:
             ax.scatter(
                 asr,
                 recall,
-                s=18,
+                s=13,
                 color=colors[arm],
                 marker=markers[arm],
-                alpha=0.75,
-                label=arm.replace("_", " ").title(),
+                alpha=0.3,
+                linewidths=0.0,
             )
-            ax.annotate(
-                arm.replace("_", " ").title(),
-                (float(np.mean(asr)), float(np.mean(recall))),
-                textcoords="offset points",
-                xytext=(4, 4),
-                fontsize=7,
+            ax.errorbar(
+                float(np.mean(asr)),
+                float(np.mean(recall)),
+                xerr=float(np.std(asr, ddof=1)),
+                yerr=float(np.std(recall, ddof=1)),
+                fmt=markers[arm],
+                markersize=6,
+                capsize=2,
                 color=colors[arm],
+                label=arm.replace("_", " ").title(),
             )
         ax.set_xlabel("Backdoor ASR")
         ax.set_ylabel("Concentrated-class recall")
         ax.set_xlim(-0.05, 1.05)
         ax.set_ylim(-0.05, 1.05)
         ax.grid(alpha=0.2)
-        ax.legend(frameon=False, fontsize=6.5)
+        ax.legend(frameon=False, fontsize=6.5, loc="lower left")
         fig.tight_layout()
         fig.savefig(os.path.join(args.figdir, "fig_poison.pdf"))
         fig.savefig(os.path.join(args.figdir, "fig_poison.png"), dpi=300)

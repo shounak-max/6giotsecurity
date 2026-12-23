@@ -134,7 +134,17 @@ class FederatedServer:
         scheduled_client_ids: Optional[List[int]] = None,
     ) -> Dict[str, Any]:
         """Runs the configured robust aggregator on client updates."""
-        root_grad, class_grads = self.compute_root_gradients()
+        # Most legacy aggregators accept root arguments even when they ignore
+        # them. An explicit opt-out prevents needless root-gradient work and,
+        # crucially, avoids implying that an aggregator used a signal for which
+        # it has no defined semantics.
+        uses_root_signals = bool(
+            getattr(self.aggregator, "uses_root_signals", True)
+        )
+        if uses_root_signals:
+            root_grad, class_grads = self.compute_root_gradients()
+        else:
+            root_grad, class_grads = None, None
 
         if self.aggregator is not None and round_idx is not None and hasattr(self.aggregator, "update_round"):
             self.aggregator.update_round(int(round_idx))
@@ -144,11 +154,15 @@ class FederatedServer:
             "client_updates": client_updates,
             "global_weights": self.global_weights,
             "client_sample_counts": client_sample_counts,
-            "server_root_grad": root_grad,
-            "server_root_data": (self.X_root, self.y_root) if self.X_root is not None else None,
         }
         if hasattr(self.aggregator, "aggregate"):
             sig = inspect.signature(self.aggregator.aggregate)
+            if uses_root_signals and "server_root_grad" in sig.parameters:
+                kwargs["server_root_grad"] = root_grad
+            if uses_root_signals and "server_root_data" in sig.parameters:
+                kwargs["server_root_data"] = (
+                    (self.X_root, self.y_root) if self.X_root is not None else None
+                )
             if "class_conditional_grads" in sig.parameters:
                 kwargs["class_conditional_grads"] = class_grads
             if "rare_class_ids" in sig.parameters:

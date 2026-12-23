@@ -6,6 +6,7 @@ coordinate-wise dominance surgery, bounded per-layer coherence restoration,
 and optional alignment-gated momentum.
 """
 
+import warnings
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import numpy as np
@@ -15,6 +16,10 @@ from fl_ids.defense.base import BaseAggregator
 
 class CoherenceRestoredSpectralAngularConsensus(BaseAggregator):
     """Experimental robust aggregator with an explicit no-momentum ablation."""
+
+    # FederatedServer uses this explicit capability declaration to avoid
+    # computing and forwarding root signals that this algorithm cannot use.
+    uses_root_signals = False
 
     def __init__(
         self,
@@ -224,8 +229,29 @@ class CoherenceRestoredSpectralAngularConsensus(BaseAggregator):
         atypical_client_ids: Optional[Sequence[Any]] = None,
         round_idx: Optional[int] = None,
     ) -> Tuple[Dict[str, np.ndarray], Dict[str, Any]]:
-        """Validate, score, optionally reject, and aggregate available client updates."""
-        del client_sample_counts, server_root_grad, server_root_data, class_conditional_grads
+        """Validate, score, optionally reject, and aggregate available client updates.
+
+        Client sample counts weight accepted updates. Root-gradient/data inputs and
+        class-conditional gradients have no defined role in CR-SAC and are
+        deprecated here; use a root-aware defense when those signals are needed.
+        """
+        unsupported_inputs = [
+            name
+            for name, value in (
+                ("server_root_grad", server_root_grad),
+                ("server_root_data", server_root_data),
+                ("class_conditional_grads", class_conditional_grads),
+            )
+            if value is not None
+        ]
+        if unsupported_inputs:
+            warnings.warn(
+                "CR-SAC does not use optional input(s): "
+                f"{', '.join(unsupported_inputs)}; their semantics are unsupported "
+                "and these inputs are deprecated for this aggregator.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         if round_idx is not None:
             self.update_round(round_idx)
 
@@ -254,6 +280,7 @@ class CoherenceRestoredSpectralAngularConsensus(BaseAggregator):
                     "anomaly_scores": {},
                     "stage_flags": self._stage_flags(),
                     "gamma_max_final_multiplier": self.gamma_max,
+                    "unsupported_inputs": unsupported_inputs,
                 },
             }
 
@@ -320,6 +347,7 @@ class CoherenceRestoredSpectralAngularConsensus(BaseAggregator):
                     "anomaly_scores": {},
                     "stage_flags": self._stage_flags(),
                     "gamma_max_final_multiplier": self.gamma_max,
+                    "unsupported_inputs": unsupported_inputs,
                 },
             }
 
@@ -440,6 +468,7 @@ class CoherenceRestoredSpectralAngularConsensus(BaseAggregator):
                     },
                     "stage_flags": self._stage_flags(),
                     "gamma_max_final_multiplier": self.gamma_max,
+                    "unsupported_inputs": unsupported_inputs,
                 },
             }
 
@@ -464,8 +493,42 @@ class CoherenceRestoredSpectralAngularConsensus(BaseAggregator):
                 cid: valid_deltas[cid].copy() for cid in accepted_ids
             }
 
-        aggregate_delta = np.mean(
-            np.stack([adjusted_deltas[cid] for cid in accepted_ids]), axis=0
+        if client_sample_counts is None:
+            sample_weights = np.full(
+                len(accepted_ids), 1.0 / len(accepted_ids), dtype=np.float64
+            )
+        else:
+            accepted_sample_counts: List[int] = []
+            for cid in accepted_ids:
+                if cid not in client_sample_counts:
+                    raise ValueError(
+                        f"client_sample_counts missing accepted client {cid!r}"
+                    )
+                count = client_sample_counts[cid]
+                if (
+                    isinstance(count, (bool, np.bool_))
+                    or not isinstance(count, (int, np.integer))
+                    or count < 0
+                ):
+                    raise ValueError(
+                        "client_sample_counts values must be non-negative integers"
+                    )
+                accepted_sample_counts.append(int(count))
+            total_sample_count = sum(accepted_sample_counts)
+            if total_sample_count <= 0:
+                raise ValueError(
+                    "accepted clients must have a positive total sample count"
+                )
+            sample_weights = np.asarray(
+                accepted_sample_counts, dtype=np.float64
+            ) / total_sample_count
+
+        # Sample counts weight contributions to the final update. The anomaly
+        # scoring and robust cohort statistics above remain client-wise.
+        aggregate_delta = np.average(
+            np.stack([adjusted_deltas[cid] for cid in accepted_ids]),
+            axis=0,
+            weights=sample_weights,
         )
         layer_multipliers: Dict[str, float] = {}
         coherence_restored_layers: List[str] = []
@@ -555,6 +618,11 @@ class CoherenceRestoredSpectralAngularConsensus(BaseAggregator):
                 "gamma_max_final_multiplier": self.gamma_max,
                 "momentum_enabled": self.enable_momentum,
                 "momentum_alignment": momentum_alignments,
+                "aggregation_weights": {
+                    cid: float(weight)
+                    for cid, weight in zip(accepted_ids, sample_weights)
+                },
+                "unsupported_inputs": unsupported_inputs,
                 "temporal_anomaly_scores": {
                     cid: float(self._temporal_anomaly[cid]) for cid in valid_ids
                 },
