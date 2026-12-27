@@ -1,39 +1,15 @@
-# Default Federated Intrusion Detection Configuration (Legacy + 6G IoT Suite)
+# Default Federated Intrusion Detection Configuration
 experiment:
   name: "fl_ids_benchmark"
   seed: 42
   device: "cpu" # "cuda" or "cpu"
-  log_extended_metrics: true
 
 dataset:
-  name: "synthetic_netflow" # synthetic_netflow, synthetic_6g, nf_ton_iot_v2
+  name: "synthetic_netflow" # NF-UNSW-NB15-v2, CSE-CIC-IDS2018, or synthetic
   samples: 3000
-  features: 40 # Use 48 for synthetic_6g, 41 for nf_ton_iot_v2
+  features: 40
   root_size: 100
-  test_fraction: 0.2
   alpha: 0.3 # Dirichlet concentration parameter (0.1, 0.3, 1.0)
-  inject_placeholders: false
-  sixg_classes:
-    - Benign
-    - DDoS
-    - DoS
-    - Scanning
-    - Injection
-    - XSS
-    - Password
-    - MQTT_Flood
-    - MQTT_Malformed
-    - Backdoor
-    - MitM
-    - Ransomware
-    - 6G_Slice_Flooding
-    - RF_RIS_Jamming
-
-model:
-  type: "mlp" # mlp (EdgeIDSMLP) or residual_mlp (EdgeResidualIDSNet)
-  hidden_dim: 128
-  dropout: 0.2
-  use_batchnorm: true
 
 federation:
   num_clients: 10
@@ -44,65 +20,21 @@ federation:
   learning_rate: 0.005
 
 threat_model:
-  # Supported canonical attacks:
-  #   clean, none, backdoor, dba, alie, ipm, min_max, min_sum, sybil, free_rider,
-  #   slow_drift, adaptive, subspace_aware, mimicry, privacy_leakage_probe,
-  #   sign_flip, label_flip, random_noise
-  attack_type: "backdoor"
+  attack_type: "backdoor" # none, sign_flip, label_flip, random_noise, backdoor, adaptive
   trigger_features: [0, 1, 2]
   trigger_magnitude: 5.0
   target_class: 0
   poison_rate: 0.5
   boost_factor: 2.0
-  z_max: 1.5
-  epsilon: 1.0
-  collusion_scale: 1.5
-  warmup_rounds: 2
-  drift_rate: 0.25
 
 defense:
-  # Supported: fedavg, trimmed_mean, coordinate_median, multikrum, foolsgold, fltrust,
-  #            repguard, cr_sac, cr_sac_no_momentum, cag, facs_fl, classwise_risk_guard
-  name: "facs_fl"
-  # FaCS-FL parameters (Functionally-Anchored Coordinate Surgery with Oracle-Free Rare-Class Shielding)
-  client_clip_norm: 10.0
-  probe_batch_size: 24
-  anomaly_z_threshold: 2.8
-  max_rejection_fraction: 0.25
-  max_rejections: 2
-  benign_collapse_max: 0.08
-  benign_collapse_reject_thresh: 0.18
-  loss_explosion_max: 0.35
-  margin_gain_thresh: 0.02
-  entropy_drop_thresh: 0.02
-  dominance_mad_multiplier: 3.0
-  temporal_beta_decay: 0.85
-  temporal_reject_prob: 0.72
-  momentum_beta: 0.7
-  momentum_alignment_threshold: 0.2
-  gram_dispersion_thresh: 0.45
-  rep_entropy_delta_thresh: 0.08
-  probe_refresh_interval: 3
-  sparsity_threshold: 0.25
-  enable_stage1_screening: true
-  enable_stage2_shield: true
-  enable_stage3_surgery: true
-  enable_stage4_adaptive_probe: true
+  name: "class_aware_trust" # fedavg, trimmed_mean, multikrum, foolsgold, fltrust, repguard, class_aware_trust
+  client_clip_norm: 5.0
+  server_clip_norm: 5.0
+  min_trust_threshold: 0.05
+  rare_class_boost: 1.25
 
 compression:
-  # Supported compression methods: none, topk
   enabled: false
-  method: "topk" # none or topk
+  method: "topk" # topk or sign
   ratio: 0.05
-
-edge_6g:
-  enabled: true
-  slice_type: "URLLC" # Supported: URLLC, eMBB, mMTC
-  snr_db: 20.0
-  ris_enabled: true
-  ris_elements: 64 # Typical: 32 (mMTC), 64 (URLLC), 128 (eMBB)
-  batch_size: 1
-
-privacy_probe:
-  enabled: false
-  sample_count: 32

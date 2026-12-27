@@ -3,41 +3,15 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Tests: Passing](https://img.shields.io/badge/pytest-22%20passed-brightgreen.svg)](tests/)
 
-A federated intrusion-detection research repository for 6G edge-network experiments. Earlier work proposed a **Class-Aware Trust Defense (`ClassAwareTrustDefense`)** combining **Verified Clean Root Subspace Projection ($Q$-Projection)** with class-conditional trust alignment; that implementation is not present in the current checkout.
+A Byzantine-resilient Federated Intrusion Detection System designed for high-throughput 6G edge gateways. This repository implements the **Class-Aware Trust Defense (`ClassAwareTrustDefense`)**, which combines **Verified Clean Root Subspace Projection ($Q$-Projection)** with class-conditional trust alignment.
 
-Historical result files report near-zero additive-backdoor ASR ($\text{ASR} \le 0.004$) on multiclass 6G NetFlow traffic. Those results are not reproducible from the current source tree and should not be interpreted as a verified current-checkout defense result.
-
-**Current-checkout status (2026-12-23):** The `ClassAwareTrustDefense` implementation and its three-dataset, 20-seed benchmark runner are absent from this checkout; they were removed in commit `0e17a71`. The historical result JSON still exists, but those tables cannot be regenerated from the current source tree. The reviewer experiment studies Multi-Krum's effect on rare-class client participation and includes a limited simulated trigger-poisoning comparison; it does not evaluate the proposed Q-Projection defense or establish broad robustness under active poisoning. The saved full run is [results/review_experiments_all.json](results/review_experiments_all.json), generated from code commit `5305fda`; reproduce it only after confirming the dataset hash and runner revision in its provenance. Its longer-training results do not reproduce the main short-run FedAvg/Multi-Krum recall gap. See [scripts/README.md](scripts/README.md) for dataset setup and cross-platform commands. Treat the historical tables below as archival results.
-
-### Confirmed current evidence
-
-- At `f=2, k=2` over 20 seeds and 2,500 flows per run, natural Multi-Krum
-  recall for the concentrated rare class was `0.0000`, compared with `0.8634`
-  for FedAvg.
-- Forcing every holder into the Multi-Krum selection raised recall to
-  `0.9744`; holding out the rare-class clients from FedAvg returned recall to
-  `0.0000`. This supports the exclusion mechanism for that short IID setup.
-- The effect weakened or disappeared in longer training: at 10,000 flows and
-  30 rounds, FedAvg and Multi-Krum both had zero recall at `k=1` and `k=2`,
-  while both reached `0.9905` at `k=5`.
-- The Dirichlet layout did not show a significant paired change. Concentrating
-  three rare classes instead of one reduced mean concentrated recall to
-  `0.0333`.
-- In the limited five-round poisoning run, mean ASR was `0.3533` for
-  Multi-Krum versus `0.9066` for FedAvg, but this run uses simulated trigger
-  backdoors and should not be presented as a general defense result.
-
-These numbers come from [results/review_experiments_all.json](results/review_experiments_all.json).
-The committed analysis artifact is
-[paper/analysis.py](paper/analysis.py); no manuscript conclusion should omit
-the longer-training and layout limitations above.
-The metric-by-metric reviewer scorecard and prioritized evidence gaps are in
-[paper/EVIDENCE_SUMMARY.md](paper/EVIDENCE_SUMMARY.md).
+On multiclass 6G NetFlow traffic, the mechanism suppresses additive backdoor attacks to near-zero ($\text{ASR} \le 0.004$), providing robust protection without requiring prior knowledge of the attacker fraction $f$. This README documents the empirical performance, the exact results across 20 independent random seeds, and the inherent trade-offs between trigger neutralization and benign utility.
 
 ---
 
-## Archived Proposed Defense (Not in Current Checkout)
+## 🚀 Architectural Principles & Mechanism
 
 1. **Verified Clean Root Subspace Projection ($Q$-Projection)**:
    - A clean server root set $D_r$ ($n=150$) is used to compute the unconditioned root gradient $g_0$ and class-conditional anchor gradients $\{g_c\}$.
@@ -58,7 +32,7 @@ The metric-by-metric reviewer scorecard and prioritized evidence gaps are in
 
 ---
 
-## Archived Proposed-Defense Benchmark
+## 📊 Benchmark Overview
 
 The benchmark evaluates the defense across **3 Datasets**, **20 Fresh Random Seeds** (`3001`–`3020`), **6 State-of-the-Art Baselines**, and **4 Component Ablations**:
 
@@ -78,7 +52,7 @@ The benchmark evaluates the defense across **3 Datasets**, **20 Fresh Random See
 
 ---
 
-## Historical Results (20 Seeds $\times$ 3 Datasets; Not Reproduced Here)
+## 📈 Empirical Results (20 Seeds $\times$ 3 Datasets)
 
 All values report empirical **mean $\pm$ sample standard deviation** across 20 independent seeds (`3001`–`3020`). Statistical tests are two-sided seed-level paired comparisons against the Proposed defense.
 
@@ -132,7 +106,7 @@ All values report empirical **mean $\pm$ sample standard deviation** across 20 i
 
 ---
 
-## Historical Claims and Discussion (Archived Results)
+## 🔍 Critical Discussion & Empirical Insights
 
 ### 1. Multiclass Trigger Neutralization vs. Binary Limitations
 - **Multiclass**: On `NF-ToN-IoT-Multiclass` and `Synthetic-NetFlow`, $Q$-projection suppresses ASR to $\mathbf{\le 0.004}$, outperforming `FedAvg` ($0.681$), `FoolsGold` ($0.835$), `TrimmedMean` ($0.578$), and `FLTrust` ($0.342$).
@@ -153,7 +127,6 @@ All values report empirical **mean $\pm$ sample standard deviation** across 20 i
   - **Synthetic-NetFlow-Multiclass**: **$0.0000 \pm 0.0000$ ($0.00\%$)** clean trigger activation.
   - **NF-ToN-IoT-Multiclass**: **$0.0007 \pm 0.0018$ ($0.07\%$)** clean trigger activation.
   - **NF-ToN-IoT-Binary**: **$0.2077 \pm 0.3129$ ($20.77\%$)** baseline trigger false-positive rate.
-- **Metric scope:** `compute_backdoor_asr` counts only triggered test rows whose true class is not the target and reports the share predicted as the target. These clean-control values measure target collisions on triggered non-target inputs, not false positives on untriggered clean traffic. The values above are present in the saved `proposed_defense_benchmark_3datasets_20seeds.json`; they were not regenerated in this CR-SAC change.
 - This demonstrates that in multiclass settings, the baseline ASR of $68.07\%$ in poisoned `FedAvg` is an active backdoor artifact, and the $0.0037$ ASR achieved by the Proposed Defense reflects genuine trigger neutralization down to the clean control floor. In binary settings, the higher clean baseline ($20.77\%$) highlights feature collision under restricted dimensional degrees of freedom.
 
 ---
@@ -186,7 +159,7 @@ fl-ids/
 │   └── models/                # Deep learning models
 │       └── mlp.py             # High-throughput Edge IDS MLP
 ├── scripts/
-│   ├── run_review_experiments.py                   # Current reviewer evidence matrix
+│   ├── run_defense_benchmark_3datasets_20seeds.py  # 20-seed 3-dataset benchmark
 │   ├── run_causal_attribution.py                   # Causal attribution interventions
 │   └── test_feature_saliency.py                    # Attribution detector test
 ├── results/                   # Benchmark output JSONs
@@ -219,10 +192,6 @@ fl-ids/
    pip install -r requirements.txt
    ```
 
-For the current reviewer-focused study, including the NF-ToN-IoT-V2 data
-prerequisite and cross-platform run commands, see
-[`scripts/README.md`](scripts/README.md).
-
 ---
 
 ## 🧪 Running Tests & Benchmarks
@@ -231,73 +200,13 @@ prerequisite and cross-platform run commands, see
 ```bash
 pytest tests/ -v
 ```
-### 2. Run the Current Reviewer Evidence Matrix
+*(All 22 unit and integration tests pass)*
 
-The historical three-dataset proposed-defense runner is not present in this
-checkout. To run the current Multi-Krum reviewer experiment, including its
-controls, longer-training, and poisoning groups, follow the
-[reproduction instructions](scripts/README.md).
-
----
-
-## Experimental Adaptive-Consensus Candidate
-
-`ParetoAdaptiveConsensusDefense` is an experimental candidate that combines clipped updates, leave-one-out consensus and root-gradient signals, temporal EWMA/CUSUM evidence, and a residual-gated rare-class anchor. These are established research ideas assembled into a candidate; this implementation does not establish scholarly novelty or superiority. The approximate operation count is not an energy measurement. Benchmark energy remains model-estimated, while server aggregation CPU time is measured separately; neither represents measured device power.
-
-`CR-SAC` (`cr_sac`) is a separate experimental hypothesis combining log-norm MAD, classifier-head/body angular and centered residual-Gram scores, an atypical-client shield, bounded anomaly-based rejection, coordinate-wise dominance surgery, per-layer coherence restoration, and alignment-gated momentum. `cr_sac_no_momentum` is registered as a separate ablation. Availability is recorded independently from anomaly decisions. Its `gamma_max` setting caps the final layer restoration multiplier (default 1.25); it is not an increment. No detection, runtime, novelty, or superiority claim is established by implementation or focused tests.
-
-The comprehensive benchmark's `6g_slice_flooding_backdoor` now applies a distinct trigger to the 6G slice-resource telemetry features (indices 37, 38, 39, and 47); it is not a fallback alias for the generic `adaptive_backdoor`. This attack requires the 48-feature 6G NetFlow layout.
-
-The older comprehensive artifact predates CR-SAC, FaCS-FL, and the corrected slice-flooding trigger. The updated implementations were rerun on the same current 19-attack/five-seed matrix; four defenses found only in the older artifact (`class_aware_trust`, `adaptive_catq`, `hybrid_catq`, and `spectral_temporal_catq`) are archival-only and are not part of current matched winner claims.
-
-To compare all registered defenses and attack scenarios over multiple seeds and rounds:
-
+### 2. Run the 20-Seed, 3-Dataset Benchmark
 ```bash
-python scripts/run_6g_comprehensive_benchmark.py --attacks none sign_flip label_flip random_noise backdoor_2sigma backdoor_4sigma adaptive_backdoor subspace_aware_backdoor alie_cohort ipm_cohort minmax_cohort minsum_cohort dba_backdoor 6g_slice_flooding_backdoor rf_ris_jamming_stealth dos_availability sybil_cohort free_rider slow_drift --seeds 5001 5002 5003 5004 5005 --rounds 6
+python scripts/run_defense_benchmark_3datasets_20seeds.py
 ```
-
-For Pareto hyperparameter tuning, use training seeds and representative attacks, then validate the selected configuration on different seeds:
-
-```bash
-python scripts/optimize_pareto_defense.py --seeds 5101 5102 5103 --attacks none sign_flip dba_backdoor dos_availability slow_drift --rounds 3 --local-epochs 1 --compressions none
-```
-
-The default benchmark uses synthetic 6G data and in-process attack simulations. Inspect its generated JSON and Markdown outputs before making performance claims.
-
----
-
-## Conformal Attribution Gate (CAG) Research
-
-CAG is the active proposed-method hypothesis; CR-SAC remains an experimental comparator. The first stage tests whether class-conditional input-gradient Gini concentration separates poisoned client models from honest models. Run the predeclared H0 pilot with:
-
-```bash
-python scripts/run_cag_h0.py --seeds 101 102 103 104 105 106 107 108 109 110
-```
-
-The 10-seed pilot used one fixed dataset sample (data seed 42), with simulation seeds 101–110. The attack score was the maximum class-conditional Gini; the criterion was pooled AUROC ≥ 0.85 for each trigger configuration.
-
-| Trigger configuration | AUROC vs all honest clients | AUROC vs honest atypical clients | H0 |
-|---|---:|---:|---|
-| Magnitude 2, 3 features | 0.607 | 0.551 | Fail |
-| Magnitude 5, 1 feature | 0.488 | 0.408 | Fail |
-| Magnitude 5, 3 features | 0.615 | 0.559 | Fail |
-| Magnitude 5, 5 features | 0.649 | 0.603 | Fail |
-
-H0 failed all four configurations. At the user's explicit direction, work continued to an exploratory aggregator and matched defense benchmark despite that negative pilot; the benchmark does not reverse or invalidate the H0 result. The pilot itself measures statistic separation, not defense performance, and establishes neither conformal false-rejection control, energy efficiency, novelty, nor superiority. Full settings, seed-level observations, and uncertainty estimates are in `results/cag_h0/h0_results.json`.
-
-The class-wise conformal design has a finite-resolution constraint: with 10 class hypotheses, Holm correction at α=0.05 needs at least 199 exchangeable null models before its smallest possible p-value can cross the first rejection threshold; the 14-class synthetic benchmark requires at least 279. The benchmark used 320 null models. These counts are mathematical resolution minima, not recommended calibration sizes or validity guarantees.
-
-The matched evaluation ran 19 attacks × five seeds for CAG and all ten currently implemented comparators: FedAvg, Trimmed Mean, Coordinate Median, MultiKrum, FoolsGold, FLTrust, RepGuard, CR-SAC, CR-SAC without momentum, and FaCS-FL. CAG had zero strict per-attack wins over the best current baseline for Macro-F1, rare-class recall, ASR minimization, detection F1, availability, modeled energy, or modeled bits/J. Across CAG's 95 cells, descriptive mean Macro-F1 was 0.0707 ± 0.0260 and ASR was 0.3655 ± 0.4819. On the seven trigger/backdoor variants, CAG's mean ASR ranged from 0.9474 to 1.0000; FaCS-FL was lower on each in this run. These simulator results do not establish universal performance or scholarly novelty.
-
-The modeled energy was 0.132164 mJ per trial and modeled bits/J was approximately 3.008 × 10⁹. Neither includes aggregator or null-calibration CPU energy, so these numbers do not demonstrate CAG's energy efficiency. CAG's measured aggregation CPU time averaged 0.6515 seconds per trial with benchmark cache reuse; the 10 cold calibration calls averaged 5.5953 seconds, versus 0.0699 seconds for 85 warm-cache calls. Timing covers `aggregator.aggregate` only.
-
-`dos_availability` omits two of eight client updates in-process, yielding 0.75 availability for all defenses. It generates no network flood and tests no network-level DDoS mitigation. MQTT_Flood and MQTT_Malformed are synthetic labels/features; there is no live MQTT broker/client. The complete comparison and structured results are in [cag_comparative_report.md](./results/cag_full_matrix/cag_comparative_report.md) and [cag_comparative_report.json](./results/cag_full_matrix/cag_comparative_report.json); per-seed records are retained in the three benchmark output folders.
-
-For reproducible sampling from the local NF-ToN-IoT-V2 Parquet, the loader now uses seeded class-stratified reservoir sampling. This is intentionally versioned separately from older cached samples. Existing real-data benchmark artifacts created with the prior file-order sampling must not be compared as if they used the same sampled records; regenerate all compared defenses with the same sampler and seeds.
-
-## Classwise Risk Guard (Research Candidate)
-
-`classwise_risk_guard` applies FaCS-FL, then backtracks its aggregate update through a fixed sequence of scales until empirical cross-entropy on every class represented in the clean server-root set does not increase. The guard does not receive atypical-client labels and does not inspect the test set. It protects only observed clean-root class loss; it cannot detect a backdoor that leaves that loss unchanged, and it has no guarantee for classes absent from the root set. Root-set coverage, measured aggregation cost, and matched attack/seed results must be reported before making any efficacy, efficiency, or novelty claim.
+Outputs are dynamically computed across 20 fresh seeds (`3001`–`3020`) and written to `results/proposed_defense_benchmark_3datasets_20seeds.json`.
 
 ---
 

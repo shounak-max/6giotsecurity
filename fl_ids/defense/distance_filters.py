@@ -28,17 +28,8 @@ class MultiKrum(BaseAggregator):
 
     def __init__(self, num_malicious: int = 2, num_to_aggregate: Optional[int] = None):
         super().__init__(name="MultiKrum")
-        if not isinstance(num_malicious, (int, np.integer)) or int(num_malicious) < 0:
-            raise ValueError("num_malicious must be a non-negative integer")
-        self.num_malicious = int(num_malicious)
-        if num_to_aggregate is not None:
-            if not isinstance(num_to_aggregate, (int, np.integer)):
-                raise ValueError("num_to_aggregate must be an integer")
-            if int(num_to_aggregate) < 1:
-                raise ValueError("num_to_aggregate must be positive")
-        self.num_to_aggregate = (
-            int(num_to_aggregate) if num_to_aggregate is not None else None
-        )
+        self.num_malicious = num_malicious
+        self.num_to_aggregate = num_to_aggregate
 
     def aggregate(
         self,
@@ -52,12 +43,10 @@ class MultiKrum(BaseAggregator):
         n = len(client_ids)
         f = self.num_malicious
 
-        if n < 2 * f + 3:
-            raise ValueError(
-                f"Multi-Krum requires n >= 2f+3; got n={n}, f={f}"
-            )
+        if n <= 2 * f + 2:
+            f = max(0, (n - 3) // 2)
 
-        m = self.num_to_aggregate if self.num_to_aggregate is not None else n - f
+        m = self.num_to_aggregate if self.num_to_aggregate is not None else max(1, n - f)
         m = min(m, n)
 
         # Flatten updates
@@ -102,9 +91,6 @@ class MultiKrum(BaseAggregator):
             "accepted_clients": accepted_clients,
             "rejected_clients": rejected_clients,
             "krum_scores": {client_ids[i]: float(scores[i]) for i in range(n)},
-            "trust_scores": {
-                cid: (1.0 if cid in accepted_clients else 0.0) for cid in client_ids
-            },
         }
         return aggregated, metadata
 
@@ -193,6 +179,5 @@ class FoolsGold(BaseAggregator):
             "accepted_clients": [client_ids[i] for i in range(n) if alphas[i] > 1e-4],
             "rejected_clients": [client_ids[i] for i in range(n) if alphas[i] <= 1e-4],
             "fools_gold_weights": {client_ids[i]: float(alphas[i]) for i in range(n)},
-            "trust_scores": {client_ids[i]: float(alphas[i]) for i in range(n)},
         }
         return aggregated, metadata

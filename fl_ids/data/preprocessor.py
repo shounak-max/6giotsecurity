@@ -55,12 +55,8 @@ class LeakageFreePreprocessor:
         # Replace numpy Infs
         df.replace([np.inf, -np.inf], np.nan, inplace=True)
 
-        # Fill NaNs safely across numeric and Arrow/object string columns (Pandas 3+ safe)
-        for col in df.columns:
-            if pd.api.types.is_numeric_dtype(df[col]):
-                df[col] = df[col].fillna(0.0)
-            else:
-                df[col] = df[col].astype(object).fillna(0.0)
+        # Fill NaNs with 0.0
+        df.fillna(0.0, inplace=True)
         return df
 
     @staticmethod
@@ -130,29 +126,19 @@ class LeakageFreePreprocessor:
         """
         rng = np.random.RandomState(random_state)
         n_samples = len(X)
-        if root_size < 1:
-            raise ValueError("root_size must be positive")
         if root_size >= n_samples:
             raise ValueError(f"root_size ({root_size}) must be strictly less than n_samples ({n_samples})")
-        if len(y) != n_samples:
-            raise ValueError("X and y must contain the same number of samples")
 
         # Stratified sampling if possible
         classes, class_counts = np.unique(y, return_counts=True)
         root_indices = []
 
-        # When the root budget is smaller than the number of classes, it is
-        # impossible to cover every class.  Select a reproducible subset of
-        # classes instead of exceeding the requested budget.
-        samples_per_class = 1
-        selected_classes = (
-            classes if root_size >= len(classes) else rng.permutation(classes)[:root_size]
-        )
-        for cls in selected_classes:
+        samples_per_class = max(1, root_size // len(classes))
+        for cls in classes:
             cls_indices = np.where(y == cls)[0]
             selected = rng.choice(
                 cls_indices,
-                size=samples_per_class,
+                size=min(len(cls_indices), samples_per_class),
                 replace=False,
             )
             root_indices.extend(selected.tolist())

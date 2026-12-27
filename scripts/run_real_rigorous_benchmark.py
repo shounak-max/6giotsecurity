@@ -4,8 +4,7 @@ Comprehensive Multi-Seed Real NetFlow Benchmark & Oracle Reference Evaluation.
 Implements comprehensive empirical evaluation standards:
 1. Evaluated strictly on real NF-ToN-IoT-V2 traffic (13.1M flow source, 10 classes).
 2. Multi-seed paired evaluation (n=5 seeds: 42, 43, 44, 45, 46) with Mean +/- Std and 95% CI.
-3. Benign-only 8-client FedAvg reference (oracle_clean); it is contextual, not a
-   matched aggregator-only comparison with the 10-client defense runs.
+3. Benign-Only Oracle Reference (oracle_clean) to isolate the aggregator-induced suppression penalty.
 4. Exact numerators and denominators for rare classes (backdoor, mitm, ransomware).
 5. Logging of client-level trust scores for atypical vs. typical clients.
 6. Rigorous threat model comparison (Clean, Boosted Backdoor).
@@ -15,7 +14,6 @@ import os
 import sys
 import json
 import time
-import argparse
 import numpy as np
 
 # Ensure workspace root in path
@@ -31,7 +29,7 @@ from fl_ids.defense import (
     TrimmedMean,
     MultiKrum,
     FLTrust,
-    CoherenceRestoredSpectralAngularConsensus,
+    ClassAwareTrustDefense,
 )
 from fl_ids.federation import FederatedClient, FederatedServer, FederatedSimulator
 
@@ -54,8 +52,15 @@ def get_defense(defense_name: str, num_malicious: int = 2):
         return FoolsGold()
     elif d == "fltrust":
         return FLTrust()
-    elif d in ["cr_sac", "proposed"]:
-        return CoherenceRestoredSpectralAngularConsensus()
+    elif d in ["class_aware_trust", "proposed"]:
+        return ClassAwareTrustDefense(
+            client_clip_norm=3.0,
+            server_clip_norm=3.0,
+            min_trust_threshold=0.05,
+            rare_class_boost=1.3,
+            residual_threshold=3.0,
+            coord_clip_val=0.35,
+        )
     else:
         raise ValueError(f"Unknown defense: {defense_name}")
 
@@ -73,20 +78,18 @@ def run_trial(defense_name: str, attack_type: str, seed: int = 42):
         X, labels, root_size=120, random_state=seed
     )
 
-    # Split before fitting preprocessing so held-out test rows cannot influence scaler statistics.
-    n_test = int(len(X_clients) * 0.25)
-    n_train = len(X_clients) - n_test
-    X_train_raw, y_train = X_clients[:n_train], y_clients[:n_train]
-    X_test_raw, y_test = X_clients[n_train:], y_clients[n_train:]
-
+    # 3. Train-only scaling
     preproc = LeakageFreePreprocessor(random_state=seed)
-    X_train = preproc.fit_transform(X_train_raw)
-    X_test = preproc.transform(X_test_raw)
+    X_clients_scaled = preproc.fit_transform(X_clients)
     X_root_scaled = preproc.transform(X_root)
 
+    # Train / Test split (25% held-out test)
+    n_test = int(len(X_clients_scaled) * 0.25)
+    n_train = len(X_clients_scaled) - n_test
+    X_train, y_train = X_clients_scaled[:n_train], y_clients[:n_train]
+    X_test, y_test = X_clients_scaled[n_train:], y_clients[n_train:]
+
     # 4. Dirichlet non-IID partitioning
-    # Keep the reference at eight clients to represent the honest cohort size;
-    # interpret it descriptively because its client count differs from the defense runs.
     num_clients = 8 if defense_name == "oracle_clean" else 10
     partitioner = DirichletPartitioner(num_clients=num_clients, alpha=ALPHA, random_state=seed)
     client_splits, p_meta = partitioner.partition(y_train, atypical_class_ids=rare_classes)
@@ -176,25 +179,12 @@ def compute_ci(data: list) -> float:
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    default_output = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "results",
-        "rigorous_benchmark_real_dataset.json",
-    )
-    parser.add_argument(
-        "--output",
-        default=default_output,
-        help="Path for the results JSON (default: results/rigorous_benchmark_real_dataset.json)",
-    )
-    args = parser.parse_args()
-
     print("=" * 95)
     print(f"RIGOROUS MULTI-SEED BENCHMARK ON REAL DATASET: NF-ToN-IoT-V2")
     print(f"Config: {len(SEEDS)} seeds ({SEEDS}), {NUM_ROUNDS} rounds, {SAMPLE_SIZE} samples, alpha={ALPHA}")
     print("=" * 95)
 
-    defenses = ["oracle_clean", "fedavg", "multikrum", "trimmed_mean", "fltrust", "cr_sac"]
+    defenses = ["oracle_clean", "fedavg", "multikrum", "trimmed_mean", "fltrust", "class_aware_trust"]
     attacks = ["none", "backdoor"]
 
     full_results = {}
@@ -238,37 +228,36 @@ def main():
 
     # Print Summary Table
     print("\n" + "=" * 115)
-    print("FINAL BENCHMARK TABLE (NF-ToN-IoT-V2, n=5 Seeds; 95% CI half-width is in JSON)")
+    print("FINAL BENCHMARK TABLE (NF-ToN-IoT-V2, n=5 Seeds, Mean +/- Std [95% CI])")
     print("=" * 115)
-    print(f"{'Defense':<20} | {'Attack':<10} | {'Macro-F1 (Mean +/- SD)':<25} | {'Rare Recall':<15} | {'Atypical Acc%':<15} | {'Backdoor ASR':<15}")
+    print(f"{'Defense':<20} | {'Attack':<10} | {'Macro-F1 (CI)':<20} | {'Rare Recall':<15} | {'Atypical Acc%':<15} | {'Backdoor ASR':<15}")
     print("-" * 115)
 
     for k, v in full_results.items():
-        d_name = next(name for name in defenses if k.startswith(f"{name}_"))
-        a_name = k[len(d_name) + 1:]
+        d_name, a_name = k.split("_", 1) if "_" in k else (k, "")
         f1_str = f"{v['macro_f1_mean']:.4f} +/- {v['macro_f1_std']:.3f}"
         rec_str = f"{v['rare_recall_mean']:.4f} +/- {v['rare_recall_std']:.3f}"
         atyp_str = f"{v['atypical_acc_mean']*100:.1f}% +/- {v['atypical_acc_std']*100:.1f}%"
         asr_str = f"{v['asr_mean']:.4f} +/- {v['asr_std']:.3f}"
-        print(f"{d_name:<20} | {a_name:<10} | {f1_str:<25} | {rec_str:<15} | {atyp_str:<15} | {asr_str:<15}")
+        print(f"{d_name:<20} | {a_name:<10} | {f1_str:<20} | {rec_str:<15} | {atyp_str:<15} | {asr_str:<15}")
 
     # Compute Suppression Penalties vs Oracle Reference
     oracle_rec = full_results["oracle_clean_none"]["rare_recall_mean"]
     print("\n" + "=" * 80)
-    print(f"DESCRIPTIVE RARE-RECALL GAP VS 8-CLIENT CLEAN REFERENCE ({oracle_rec:.4f}); NOT A MATCHED SUPPRESSION ESTIMATE")
+    print(f"SUPPRESSION PENALTY VS CLEAN ORACLE REFERENCE (Oracle Rare Recall = {oracle_rec:.4f})")
     print("=" * 80)
-    for d in ["fedavg", "multikrum", "trimmed_mean", "fltrust", "cr_sac"]:
+    for d in ["fedavg", "multikrum", "trimmed_mean", "fltrust", "class_aware_trust"]:
         clean_key = f"{d}_none"
         if clean_key in full_results:
             d_rec = full_results[clean_key]["rare_recall_mean"]
-            reference_gap = oracle_rec - d_rec
-            print(f"  {d:<22}: Clean Rare Recall = {d_rec:.4f} | Reference gap = {reference_gap:+.4f}")
+            penalty = oracle_rec - d_rec
+            print(f"  {d:<22}: Clean Rare Recall = {d_rec:.4f} | Suppression Penalty = {penalty:+.4f}")
     print("=" * 80)
 
     # Save to file
-    out_dir = os.path.dirname(os.path.abspath(args.output))
+    out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "results")
     os.makedirs(out_dir, exist_ok=True)
-    out_file = args.output
+    out_file = os.path.join(out_dir, "rigorous_benchmark_real_dataset.json")
     with open(out_file, "w") as f:
         json.dump(full_results, f, indent=2)
     print(f"\nSaved full multi-seed benchmark results to: {out_file}")

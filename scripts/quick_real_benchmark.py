@@ -6,7 +6,7 @@ import numpy as np
 from scripts.run_rigorous_matrix import run_single
 
 def main():
-    defenses = ['fedavg', 'multikrum', 'trimmed_mean', 'fltrust', 'cr_sac']
+    defenses = ['fedavg', 'multikrum', 'trimmed_mean', 'fltrust', 'class_aware_trust']
     attacks = ['none', 'backdoor']
     results = {}
 
