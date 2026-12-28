@@ -6,6 +6,11 @@ from fl_ids.attacks.backdoor import AdditiveBackdoorAttack
 from fl_ids.attacks.adaptive import AdaptiveAttacker
 from fl_ids.attacks.mimicry import AtypicalMimicryAttack
 from fl_ids.attacks.subspace_aware import SubspaceAwareBackdoorAttack
+from fl_ids.attacks.protocols import (
+    DDoSProtocolAttack,
+    MQTTProtocolAttack,
+    SMQTTProtocolAttack,
+)
 
 __all__ = [
     "BaseAttack",
@@ -16,5 +21,8 @@ __all__ = [
     "AdaptiveAttacker",
     "AtypicalMimicryAttack",
     "SubspaceAwareBackdoorAttack",
+    "DDoSProtocolAttack",
+    "MQTTProtocolAttack",
+    "SMQTTProtocolAttack",
 ]
 
